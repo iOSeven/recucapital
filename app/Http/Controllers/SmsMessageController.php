@@ -157,6 +157,34 @@ class SmsMessageController extends Controller
         return redirect()->route('collections.sms.create')->with('success', "Se agregaron {$queued->count()} SMS a la cola.");
     }
 
+    public function resetCooldown()
+    {
+        $resetCount = DB::transaction(function () {
+            $contacts = WhatsAppContact::query()
+                ->whereNotNull('last_sms_sent_at')
+                ->where('sms_is_opted_in', true)
+                ->whereNull('sms_opted_out_at')
+                ->whereDoesntHave('messages', fn ($messages) => $messages
+                    ->where('channel', 'sms')
+                    ->whereIn('status', ['queued', 'sending']))
+                ->lockForUpdate()
+                ->get();
+
+            if ($contacts->isEmpty()) {
+                return 0;
+            }
+
+            WhatsAppContact::query()
+                ->whereKey($contacts->modelKeys())
+                ->update(['last_sms_sent_at' => null]);
+
+            return $contacts->count();
+        });
+
+        return redirect()->route('collections.sms.create')
+            ->with('success', "Se restableció el periodo de espera de {$resetCount} contactos SMS. El historial de mensajes se conservó.");
+    }
+
     private function parseMoneyCents(?string $value): int
     {
         if ($value === null || ! preg_match('/^(\d{1,12})(?:\.(\d{1,2}))?$/', trim($value), $parts)) {

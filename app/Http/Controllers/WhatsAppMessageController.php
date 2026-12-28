@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\SendWhatsAppMessage;
-use App\Models\SavedMessage;
 use App\Models\WhatsAppContact;
 use App\Models\WhatsAppMessage;
 use Illuminate\Http\Request;
@@ -28,7 +27,8 @@ class WhatsAppMessageController extends Controller
             'messages' => $messages,
             'isConfigured' => $this->isConfigured(),
             'cooldownDays' => $this->repeatCooldownDays(),
-            'savedMessages' => SavedMessage::query()->where('channel', 'whatsapp')->orderBy('name')->get(),
+            'templateName' => config('services.whatsapp.template_name'),
+            'templateLanguage' => config('services.whatsapp.template_language'),
         ]);
     }
 
@@ -157,26 +157,15 @@ class WhatsAppMessageController extends Controller
         $validated = $request->validate([
             'contact_ids' => ['required', 'array', 'min:1', 'max:'.self::MAX_RECIPIENTS],
             'contact_ids.*' => ['required', 'integer', 'distinct', 'exists:whatsapp_contacts,id'],
-            'body' => ['required', 'string', 'max:4096'],
-            'saved_message_id' => ['nullable', 'integer', 'exists:saved_messages,id'],
+            'body' => ['prohibited'],
+            'saved_message_id' => ['prohibited'],
             'consent_confirmation' => ['accepted'],
         ], [
             'contact_ids.max' => 'Puedes seleccionar hasta '.self::MAX_RECIPIENTS.' contactos por envío.',
             'consent_confirmation.accepted' => 'Confirma que los destinatarios aceptaron recibir mensajes.',
         ]);
 
-        $savedMessage = isset($validated['saved_message_id'])
-            ? SavedMessage::query()->whereKey($validated['saved_message_id'])->where('channel', 'whatsapp')->first()
-            : null;
-        if (isset($validated['saved_message_id']) && ! $savedMessage) {
-            throw ValidationException::withMessages(['saved_message_id' => 'Selecciona un mensaje informativo de WhatsApp.']);
-        }
-        if ($savedMessage?->append_financial_summary) {
-            throw ValidationException::withMessages(['saved_message_id' => 'Los datos financieros solo se pueden adjuntar a SMS.']);
-        }
-        $body = $savedMessage?->body ?? $validated['body'];
-
-        $messages = DB::transaction(function () use ($validated, $request, $body) {
+        $messages = DB::transaction(function () use ($validated, $request) {
             $contacts = WhatsAppContact::query()
                 ->whereIn('id', $validated['contact_ids'])
                 ->lockForUpdate()
@@ -204,8 +193,10 @@ class WhatsAppMessageController extends Controller
                 'whatsapp_contact_id' => $contact->id,
                 'user_id' => $request->user()->id,
                 'recipient' => $contact->phone,
-                'body' => $body,
+                'body' => '',
                 'channel' => 'whatsapp',
+                'template_name' => config('services.whatsapp.template_name'),
+                'template_language' => config('services.whatsapp.template_language'),
                 'status' => 'queued',
             ]));
         });
@@ -218,13 +209,43 @@ class WhatsAppMessageController extends Controller
             ->with('success', "Se agregaron {$messages->count()} mensajes a la cola.");
     }
 
+    public function resetCooldown()
+    {
+        $resetCount = DB::transaction(function () {
+            $contacts = WhatsAppContact::query()
+                ->whereNotNull('last_message_sent_at')
+                ->where('is_opted_in', true)
+                ->whereNull('opted_out_at')
+                ->whereDoesntHave('messages', fn ($messages) => $messages
+                    ->where('channel', 'whatsapp')
+                    ->whereIn('status', ['queued', 'sending']))
+                ->lockForUpdate()
+                ->get();
+
+            if ($contacts->isEmpty()) {
+                return 0;
+            }
+
+            WhatsAppContact::query()
+                ->whereKey($contacts->modelKeys())
+                ->update(['last_message_sent_at' => null]);
+
+            return $contacts->count();
+        });
+
+        return redirect()->route('whatsapp.messages.create')
+            ->with('success', "Se restableció el periodo de espera de {$resetCount} contactos WhatsApp. El historial de mensajes se conservó.");
+    }
+
     private function isConfigured(): bool
     {
         $config = config('services.whatsapp');
 
         return filled($config['access_token'])
             && filled($config['phone_number_id'])
-            && filled($config['graph_api_version']);
+            && filled($config['graph_api_version'])
+            && filled($config['template_name'])
+            && filled($config['template_language']);
     }
 
     private function repeatCooldownDays(): int

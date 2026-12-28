@@ -259,7 +259,7 @@
 }
 
 .dashboard-page {
-    padding: 32px;
+    padding: 96px 32px 32px;
     min-height: calc(100vh - 72px);
     background:
         radial-gradient(circle at top left, rgba(124, 10, 42, .07), transparent 32%),

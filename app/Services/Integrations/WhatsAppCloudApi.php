@@ -8,11 +8,15 @@ use RuntimeException;
 
 class WhatsAppCloudApi
 {
-    public function sendText(string $recipient, string $body): Response
+    public function sendTemplate(string $recipient, ?string $templateName, ?string $languageCode): Response
     {
         $config = config('services.whatsapp');
 
-        if (blank($config['access_token']) || blank($config['phone_number_id']) || blank($config['graph_api_version'])) {
+        if (blank($config['access_token'])
+            || blank($config['phone_number_id'])
+            || blank($config['graph_api_version'])
+            || blank($templateName)
+            || blank($languageCode)) {
             throw new RuntimeException('Falta configurar la integración de WhatsApp Cloud API.');
         }
 
@@ -24,12 +28,13 @@ class WhatsAppCloudApi
                 "https://graph.facebook.com/{$config['graph_api_version']}/{$config['phone_number_id']}/messages",
                 [
                     'messaging_product' => 'whatsapp',
-                    'recipient_type' => 'individual',
                     'to' => $recipient,
-                    'type' => 'text',
-                    'text' => [
-                        'preview_url' => false,
-                        'body' => $body,
+                    'type' => 'template',
+                    'template' => [
+                        'name' => $templateName,
+                        'language' => [
+                            'code' => $languageCode,
+                        ],
                     ],
                 ]
             );

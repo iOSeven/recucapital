@@ -54,6 +54,8 @@ Route::middleware('auth')->group(function () {
         ->name('whatsapp.messages.create');
     Route::get('/whatsapp/contact-table', [WhatsAppMessageController::class, 'tableContacts'])
         ->name('whatsapp.contacts.table');
+    Route::post('/whatsapp/messages/reset-cooldown', [WhatsAppMessageController::class, 'resetCooldown'])
+        ->name('whatsapp.messages.reset-cooldown');
     Route::post('/whatsapp/messages', [WhatsAppMessageController::class, 'store'])
         ->middleware('throttle:10,1')
         ->name('whatsapp.messages.store');
@@ -66,6 +68,7 @@ Route::middleware('auth')->group(function () {
         Route::put('/configuracion', [SavedMessageController::class, 'updateSettings'])->name('messages.settings');
         Route::get('/sms', [SmsMessageController::class, 'create'])->name('sms.create');
         Route::get('/sms/contactos', [SmsMessageController::class, 'tableContacts'])->name('sms.contacts');
+        Route::post('/sms/reset-cooldown', [SmsMessageController::class, 'resetCooldown'])->name('sms.reset-cooldown');
         Route::post('/sms', [SmsMessageController::class, 'store'])->middleware('throttle:10,1')->name('sms.store');
     });
 });

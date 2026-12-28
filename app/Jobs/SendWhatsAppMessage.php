@@ -38,9 +38,22 @@ class SendWhatsAppMessage implements ShouldQueue
             return;
         }
 
+        if (blank($message->template_name) || blank($message->template_language)) {
+            $message->update([
+                'status' => 'failed',
+                'error' => 'El mensaje no tiene una plantilla Meta asignada. Vuelve a crear el envío.',
+            ]);
+
+            return;
+        }
+
         $message->update(['status' => 'sending']);
 
-        $response = $whatsApp->sendText($message->recipient, $message->body);
+        $response = $whatsApp->sendTemplate(
+            $message->recipient,
+            $message->template_name,
+            $message->template_language,
+        );
 
         if ($response->tooManyRequests() || $response->serverError()) {
             $response->throw();

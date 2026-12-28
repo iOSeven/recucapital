@@ -6,7 +6,7 @@
         <div>
             <span class="dashboard-badge">Cobranza inteligente</span>
             <h1>Administración de mensajes</h1>
-            <p>Guarda plantillas por canal. Los mensajes de cobranza y los datos financieros se limitan a SMS.</p>
+            <p>Administra mensajes SMS de cobranza. WhatsApp envía la plantilla aprobada en Meta: {{ $whatsAppTemplateName }} ({{ $whatsAppTemplateLanguage }}).</p>
         </div>
         <div class="dashboard-actions">
             <a class="lb-btn lb-btn-outline" href="{{ route('collections.sms.create') }}">Enviar SMS</a>
@@ -23,24 +23,18 @@
         <h3>Nuevo mensaje guardado</h3>
         <form method="POST" action="{{ route('collections.messages.store') }}" class="whatsapp-form">
             @csrf
+            <input type="hidden" name="channel" value="sms">
             <div class="whatsapp-form-grid">
                 <div>
                     <label class="form-label" for="name">Nombre interno</label>
                     <input class="form-control" id="name" name="name" maxlength="120" required value="{{ old('name') }}">
-                </div>
-                <div>
-                    <label class="form-label" for="channel">Canal</label>
-                    <select class="form-select" id="channel" name="channel" required>
-                        <option value="sms" @selected(old('channel') === 'sms')>SMS - Cobranza</option>
-                        <option value="whatsapp" @selected(old('channel') === 'whatsapp')>WhatsApp - Informativo</option>
-                    </select>
                 </div>
             </div>
             <div>
                 <label class="form-label" for="body">Texto del mensaje</label>
                 <textarea class="form-control" id="body" name="body" rows="4" maxlength="4096" required>{{ old('body') }}</textarea>
             </div>
-            <p id="financial-summary-note">Todos los mensajes guardados para SMS incluyen al final el saldo, descuento y liquidación. WhatsApp no admite ese resumen de cobranza.</p>
+            <p>Todos los mensajes guardados aquí son para SMS e incluyen al final el saldo, descuento y liquidación. El contenido de WhatsApp se administra en Meta.</p>
             <button class="lb-btn lb-btn-primary" type="submit">Guardar mensaje</button>
         </form>
     </section>
@@ -64,9 +58,10 @@
         @forelse($messages as $message)
             <div class="dashboard-card whatsapp-form-card">
                 <div class="card-header-row">
-                    <strong>{{ $message->name }} — {{ $message->channel === 'sms' ? 'SMS / Cobranza' : 'WhatsApp / Informativo' }}</strong>
+                    <strong>{{ $message->name }} — {{ $message->channel === 'sms' ? 'SMS / Cobranza' : 'WhatsApp / Meta' }}</strong>
                     @if($message->append_financial_summary)<span>Incluye resumen financiero</span>@endif
                 </div>
+                @if($message->channel === 'sms')
                 <form method="POST" action="{{ route('collections.messages.update', $message) }}" class="whatsapp-form">
                     @csrf
                     @method('PUT')
@@ -77,6 +72,9 @@
                         <button class="lb-btn lb-btn-primary" type="submit">Actualizar</button>
                     </div>
                 </form>
+                @else
+                    <p>Este texto guardado no se envía. WhatsApp usa la plantilla aprobada {{ $whatsAppTemplateName }} ({{ $whatsAppTemplateLanguage }}), administrada en Meta.</p>
+                @endif
                 <div class="dashboard-actions">
                         <form method="POST" action="{{ route('collections.messages.destroy', $message) }}" onsubmit="return confirm('¿Eliminar este mensaje guardado?')">
                             @csrf
@@ -90,17 +88,4 @@
         @endforelse
     </section>
 </div>
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-    const channel = document.getElementById('channel');
-    const note = document.getElementById('financial-summary-note');
-    const syncChannel = () => {
-        note.textContent = channel.value === 'sms'
-            ? 'Todos los mensajes guardados para SMS incluyen al final el saldo, descuento y liquidación.'
-            : 'WhatsApp no admite el resumen de cobranza; guarda solo mensajes informativos para este canal.';
-    };
-    channel.addEventListener('change', syncChannel);
-    syncChannel();
-});
-</script>
 @endsection

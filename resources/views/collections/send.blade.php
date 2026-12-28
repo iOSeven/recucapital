@@ -33,6 +33,13 @@
 
     <section class="dashboard-card whatsapp-compose-card">
         <p>Solo se seleccionan contactos con consentimiento SMS vigente, sin otro SMS en cola y fuera del periodo de espera de {{ $cooldownDays }} días. En México los mensajes con acentos pueden ocupar más segmentos y generar mayor costo.</p>
+        <div class="whatsapp-reset-toolbar">
+            <p>¿Necesitas repetir una prueba? Restablece el periodo de espera de los contactos SMS con consentimiento vigente y sin mensajes pendientes. El historial se conserva.</p>
+            <form method="POST" action="{{ route('collections.sms.reset-cooldown') }}" onsubmit="return confirm('¿Restablecer el periodo de espera de los contactos SMS? El historial no se eliminará.');">
+                @csrf
+                <button type="submit" class="lb-btn lb-btn-outline">Restablecer periodo SMS</button>
+            </form>
+        </div>
         <form method="POST" action="{{ route('collections.sms.store') }}" id="sms-message-form" class="whatsapp-form">
             @csrf
             <div>

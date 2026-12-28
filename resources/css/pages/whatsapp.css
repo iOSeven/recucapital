@@ -36,6 +36,29 @@
     flex-wrap: wrap;
 }
 
+.whatsapp-reset-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin: 0 0 20px;
+    padding: 14px 16px;
+    border: 1px solid rgba(200, 162, 74, .35);
+    border-radius: 12px;
+    background: rgba(200, 162, 74, .08);
+}
+
+.whatsapp-reset-toolbar p {
+    margin: 0;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.whatsapp-reset-toolbar form {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
 .whatsapp-selection-toolbar strong {
     color: #7c0a2a;
 }
@@ -236,5 +259,14 @@
 
     .whatsapp-selection-toolbar {
         align-items: stretch;
+    }
+
+    .whatsapp-reset-toolbar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .whatsapp-reset-toolbar .lb-btn {
+        width: 100%;
     }
 }

@@ -15,6 +15,8 @@ class OutboundMessage extends Model
         'recipient',
         'body',
         'channel',
+        'template_name',
+        'template_language',
         'status',
         'provider_message_id',
         'error',

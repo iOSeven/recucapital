@@ -6,6 +6,7 @@ use App\Models\CollectionMessageSetting;
 use App\Models\SavedMessage;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class SavedMessageController extends Controller
 {
@@ -14,6 +15,8 @@ class SavedMessageController extends Controller
         return view('collections.messages.index', [
             'messages' => SavedMessage::query()->orderBy('channel')->orderBy('name')->get(),
             'settings' => CollectionMessageSetting::query()->firstOrFail(),
+            'whatsAppTemplateName' => config('services.whatsapp.template_name'),
+            'whatsAppTemplateLanguage' => config('services.whatsapp.template_language'),
         ]);
     }
 
@@ -21,20 +24,14 @@ class SavedMessageController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
-            'channel' => ['required', Rule::in(['sms', 'whatsapp'])],
+            'channel' => ['required', Rule::in(['sms'])],
             'body' => ['required', 'string', 'max:4096'],
             'append_financial_summary' => ['sometimes', 'boolean'],
         ]);
 
-        if ($validated['channel'] === 'whatsapp' && $request->boolean('append_financial_summary')) {
-            return back()->withInput()->withErrors([
-                'append_financial_summary' => 'Los datos financieros de cobranza solo se pueden adjuntar a plantillas SMS.',
-            ]);
-        }
-
         SavedMessage::create([
             ...$validated,
-            'append_financial_summary' => $validated['channel'] === 'sms',
+            'append_financial_summary' => true,
         ]);
 
         return redirect()->route('collections.messages.index')->with('success', 'Mensaje guardado.');
@@ -42,6 +39,12 @@ class SavedMessageController extends Controller
 
     public function update(Request $request, SavedMessage $savedMessage)
     {
+        if ($savedMessage->channel !== 'sms') {
+            throw ValidationException::withMessages([
+                'message' => 'Las plantillas de WhatsApp se administran y aprueban en Meta.',
+            ]);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'body' => ['required', 'string', 'max:4096'],
@@ -50,7 +53,7 @@ class SavedMessageController extends Controller
 
         $savedMessage->update([
             ...$validated,
-            'append_financial_summary' => $savedMessage->channel === 'sms',
+            'append_financial_summary' => true,
         ]);
 
         return redirect()->route('collections.messages.index')->with('success', 'Mensaje actualizado.');

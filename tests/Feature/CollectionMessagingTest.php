@@ -23,7 +23,7 @@ class CollectionMessagingTest extends TestCase
             ->get(route('collections.messages.index'))
             ->assertOk()
             ->assertSee('Administración de mensajes')
-            ->assertSee('WhatsApp no admite el resumen de cobranza');
+            ->assertSee('WhatsApp envía la plantilla aprobada en Meta');
 
         $this->get(route('collections.sms.create'))
             ->assertOk()
@@ -61,6 +61,100 @@ class CollectionMessagingTest extends TestCase
             'discount_label' => 'Beneficio:',
             'settlement_label' => 'Total:',
         ]);
+    }
+
+    public function test_whatsapp_cooldown_reset_preserves_history_and_does_not_affect_sms_or_pending_contacts(): void
+    {
+        $contact = WhatsAppContact::create([
+            'phone' => '+523337833328',
+            'is_opted_in' => true,
+            'last_message_sent_at' => now(),
+            'sms_is_opted_in' => true,
+            'last_sms_sent_at' => now(),
+        ]);
+        $pendingContact = WhatsAppContact::create([
+            'phone' => '+523337833329',
+            'is_opted_in' => true,
+            'last_message_sent_at' => now(),
+        ]);
+        OutboundMessage::create([
+            'whatsapp_contact_id' => $contact->id,
+            'recipient' => $contact->phone,
+            'body' => 'Mensaje WhatsApp anterior.',
+            'channel' => 'whatsapp',
+            'status' => 'sent',
+        ]);
+        OutboundMessage::create([
+            'whatsapp_contact_id' => $contact->id,
+            'recipient' => $contact->phone,
+            'body' => 'SMS anterior.',
+            'channel' => 'sms',
+            'status' => 'sent',
+        ]);
+        OutboundMessage::create([
+            'whatsapp_contact_id' => $pendingContact->id,
+            'recipient' => $pendingContact->phone,
+            'body' => 'WhatsApp en cola.',
+            'channel' => 'whatsapp',
+            'status' => 'queued',
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('whatsapp.messages.reset-cooldown'))
+            ->assertRedirect(route('whatsapp.messages.create'))
+            ->assertSessionHas('success');
+
+        $this->assertNull($contact->fresh()->last_message_sent_at);
+        $this->assertNotNull($contact->fresh()->last_sms_sent_at);
+        $this->assertNotNull($pendingContact->fresh()->last_message_sent_at);
+        $this->assertDatabaseCount('whatsapp_messages', 3);
+    }
+
+    public function test_sms_cooldown_reset_preserves_history_and_does_not_affect_whatsapp_or_pending_contacts(): void
+    {
+        $contact = WhatsAppContact::create([
+            'phone' => '+523337833328',
+            'is_opted_in' => true,
+            'last_message_sent_at' => now(),
+            'sms_is_opted_in' => true,
+            'last_sms_sent_at' => now(),
+        ]);
+        $pendingContact = WhatsAppContact::create([
+            'phone' => '+523337833329',
+            'sms_is_opted_in' => true,
+            'last_sms_sent_at' => now(),
+        ]);
+        OutboundMessage::create([
+            'whatsapp_contact_id' => $contact->id,
+            'recipient' => $contact->phone,
+            'body' => 'Mensaje WhatsApp anterior.',
+            'channel' => 'whatsapp',
+            'status' => 'sent',
+        ]);
+        OutboundMessage::create([
+            'whatsapp_contact_id' => $contact->id,
+            'recipient' => $contact->phone,
+            'body' => 'SMS anterior.',
+            'channel' => 'sms',
+            'status' => 'sent',
+        ]);
+        OutboundMessage::create([
+            'whatsapp_contact_id' => $pendingContact->id,
+            'recipient' => $pendingContact->phone,
+            'body' => 'SMS en cola.',
+            'channel' => 'sms',
+            'status' => 'queued',
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('collections.sms.reset-cooldown'))
+            ->assertRedirect(route('collections.sms.create'))
+            ->assertSessionHas('success');
+
+        $this->assertNull($contact->fresh()->last_sms_sent_at);
+        $this->assertNotNull($contact->fresh()->last_message_sent_at);
+        $this->assertNotNull($pendingContact->fresh()->last_sms_sent_at);
+        $this->assertDatabaseCount('whatsapp_messages', 3);
     }
 
     public function test_sms_queues_contact_specific_financial_summary_using_integer_cents(): void
@@ -116,6 +210,8 @@ class CollectionMessagingTest extends TestCase
             'services.whatsapp.access_token' => 'test-token',
             'services.whatsapp.phone_number_id' => '123456',
             'services.whatsapp.graph_api_version' => 'v25.0',
+            'services.whatsapp.template_name' => 'jaspers_market_plain_text_v1',
+            'services.whatsapp.template_language' => 'en_US',
         ]);
         $contact = WhatsAppContact::create([
             'phone' => '+523337833328',

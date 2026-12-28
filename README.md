@@ -99,11 +99,13 @@ Consulta la [guía oficial de inicio de Cloud API](https://developers.facebook.c
    ```env
    WHATSAPP_ACCESS_TOKEN=token_privado_de_meta
    WHATSAPP_PHONE_NUMBER_ID=id_del_numero
-   WHATSAPP_GRAPH_API_VERSION=vXX.X
+   WHATSAPP_GRAPH_API_VERSION=v25.0
+   WHATSAPP_TEMPLATE_NAME=jaspers_market_plain_text_v1
+   WHATSAPP_TEMPLATE_LANGUAGE=en_US
    WHATSAPP_REPEAT_COOLDOWN_DAYS=7
    ```
 
-   Sustituye `vXX.X` por una versión de Graph API vigente que esté disponible para tu aplicación. No copies credenciales reales a `.env.example`, al README ni al repositorio.
+   Configura el token nuevo solo en el `.env` local y no lo publiques. La plantilla debe estar aprobada en Meta con el nombre e idioma configurados. Esta integración envía el contenido aprobado de la plantilla, sin texto libre ni parámetros.
 4. Limpia la configuración en caché y reinicia el trabajador para que Laravel lea los nuevos valores:
 
    ```bash
@@ -114,16 +116,16 @@ Consulta la [guía oficial de inicio de Cloud API](https://developers.facebook.c
    Si todavía no hay un trabajador ejecutándose, inicia uno con `php artisan queue:work`.
 5. Abre el panel, registra contactos con consentimiento verificable y usa primero un número de prueba controlado por ti. La conexión queda configurada cuando el formulario permite agregar el lote a la cola y el historial muestra la aceptación de Meta.
 
-La configuración `WHATSAPP_REPEAT_COOLDOWN_DAYS` debe ser un entero positivo. Después del periodo configurado, el contacto puede volver a seleccionarse si conserva el consentimiento vigente y no tiene otro mensaje pendiente.
+La configuración `WHATSAPP_REPEAT_COOLDOWN_DAYS` debe ser un entero positivo. Después del periodo configurado, el contacto puede volver a seleccionarse si conserva el consentimiento vigente y no tiene otro mensaje pendiente. Para pruebas controladas, el panel permite restablecer el periodo por canal; esto solo borra la marca de último envío de contactos con consentimiento vigente y sin mensajes pendientes, y conserva el historial.
 
 ## Reglas y limitaciones de mensajería
 
-- Este panel envía mensajes de texto genéricos y solo a contactos que constan como suscritos. Registra las bajas en el directorio.
-- Los mensajes de texto libres solo se permiten dentro de la ventana de atención de WhatsApp (24 horas desde el último mensaje del usuario). Para iniciar conversaciones fuera de esa ventana se necesita una plantilla aprobada; este proyecto todavía no implementa plantillas.
+- El envío de WhatsApp usa la plantilla aprobada en Meta que se configura con `WHATSAPP_TEMPLATE_NAME` y `WHATSAPP_TEMPLATE_LANGUAGE`. El texto es estático y se administra en Meta; este proyecto no envía texto libre ni parámetros de plantilla por WhatsApp.
+- WhatsApp se mantiene para avisos informativos, no para saldos vencidos, descuentos de liquidación ni cobranza. El panel exige consentimiento vigente y confirmación antes de poner contactos en cola.
 - El estado **Aceptado por API** significa que Meta aceptó la solicitud; no confirma que el mensaje se haya entregado o leído.
 - En **Gestionar contactos** puedes descargar una plantilla Excel y subir archivos `.xlsx`, `.xls` o `.csv` de hasta 10 MB y 5,000 filas. Los encabezados requeridos son `nombre`, `telefono`, `monto` y `descuento`; todas las celdas deben tratarse como texto. El descuento debe incluir el signo de porcentaje y estar entre `0%` y `100%` (por ejemplo, `60%`); el teléfono debe incluir el código de país (E.164). Si el CSV elimina el `+`, conserva los dígitos internacionales para que el sistema lo restaure.
-- En **Cobranza inteligente → Administración de mensajes** crea mensajes guardados asignados a SMS o WhatsApp. Los mensajes WhatsApp deben ser genuinamente informativos y no incluyen el resumen financiero de cobranza. Los resúmenes de saldo/descuento se limitan al canal SMS.
-- Para SMS, `monto` debe ser un decimal de texto sin símbolos ni separadores (por ejemplo `3379.37`) y `descuento` un porcentaje como `15%`. La liquidación se calcula en centavos como `saldo - saldo × porcentaje`; las etiquetas son editables desde Administración de mensajes. Los contactos nuevos requieren consentimiento SMS expreso separado del consentimiento WhatsApp.
+- En **Cobranza inteligente → Administración de mensajes** crea y selecciona mensajes guardados de SMS. Las plantillas de WhatsApp se crean y aprueban en Meta; los textos WhatsApp guardados anteriormente en el portal son solo históricos y no se envían.
+- Para SMS, `monto` debe ser un decimal de texto sin símbolos ni separadores (por ejemplo `3379.37`) y `descuento` un porcentaje como `15%`. La liquidación se calcula en centavos como `saldo - saldo × porcentaje`; las etiquetas son editables desde Administración de mensajes. Los contactos nuevos requieren consentimiento SMS expreso separado del consentimiento WhatsApp. El botón de restablecimiento SMS solo afecta el periodo de espera SMS; no modifica el estado de WhatsApp ni elimina el historial.
 - Para habilitar Twilio, configura en `.env` `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` y uno de `TWILIO_FROM` o `TWILIO_MESSAGING_SERVICE_SID`. Opcionalmente, define `SMS_REPEAT_COOLDOWN_DAYS` (7 por defecto) y `TWILIO_STATUS_CALLBACK_URL` con la URL pública HTTPS del endpoint `/webhooks/twilio/status`. Reinicia los workers tras modificar `.env`.
 - En la consola Twilio, configura el webhook de mensajes entrantes del número o Messaging Service a `https://TU-DOMINIO/webhooks/twilio/inbound` con método POST. Los webhooks se validan mediante la firma de Twilio; para pruebas locales, expón temporalmente el servidor mediante un túnel HTTPS y configura la URL pública exacta. Sin webhook público, los SMS se pueden enviar pero no se procesarán respuestas STOP ni se recibirán estados de entrega.
 - Twilio publica tarifas por segmento, y el uso de caracteres acentuados puede aumentar el número de segmentos SMS. Consulta las [tarifas de México](https://www.twilio.com/en-us/sms/pricing/mx) y los [requisitos locales](https://www.twilio.com/en-us/guidelines/mx/sms). Verifica consentimiento, políticas del proveedor y normativa aplicable antes de enviar; la integración no sustituye revisión legal.

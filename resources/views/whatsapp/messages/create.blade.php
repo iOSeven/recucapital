@@ -15,7 +15,7 @@
         <div>
             <span class="dashboard-badge">WhatsApp Cloud API</span>
             <h1>Envío de mensajes</h1>
-            <p>Selecciona contactos con consentimiento vigente y programa el mismo mensaje para todos.</p>
+            <p>Selecciona contactos con consentimiento vigente y envía la plantilla aprobada en Meta.</p>
         </div>
         <a href="{{ route('whatsapp.contacts.index') }}" class="lb-btn lb-btn-outline">
             <i class="bi bi-people"></i> Gestionar contactos
@@ -40,6 +40,13 @@
                 <h3>Nuevo envío</h3>
                 <p>Máximo 100 destinatarios por lote. Se excluyen los enviados durante los últimos {{ $cooldownDays }} días y los que ya están en cola.</p>
             </div>
+        </div>
+        <div class="whatsapp-reset-toolbar">
+            <p>¿Necesitas repetir una prueba? Restablece el periodo de espera de los contactos WhatsApp con consentimiento vigente y sin mensajes pendientes. El historial se conserva.</p>
+            <form method="POST" action="{{ route('whatsapp.messages.reset-cooldown') }}" onsubmit="return confirm('¿Restablecer el periodo de espera de los contactos WhatsApp? El historial no se eliminará.');">
+                @csrf
+                <button type="submit" class="lb-btn lb-btn-outline">Restablecer periodo WhatsApp</button>
+            </form>
         </div>
 
         <form method="POST" action="{{ route('whatsapp.messages.store') }}" class="whatsapp-form" id="whatsapp-message-form">
@@ -84,35 +91,18 @@
             @error('contact_ids') <div class="whatsapp-error">{{ $message }}</div> @enderror
             @error('contact_ids.*') <div class="whatsapp-error">{{ $message }}</div> @enderror
 
-            <div>
-                <label for="saved_message_id" class="form-label">Mensaje informativo guardado (opcional)</label>
-                <select id="saved_message_id" name="saved_message_id" class="form-select">
-                    <option value="">Escribir un mensaje nuevo</option>
-                    @foreach($savedMessages as $savedMessage)
-                        <option value="{{ $savedMessage->id }}" data-body="{{ $savedMessage->body }}" @selected(old('saved_message_id') == $savedMessage->id)>{{ $savedMessage->name }}</option>
-                    @endforeach
-                </select>
-                @error('saved_message_id') <div class="whatsapp-error">{{ $message }}</div> @enderror
-            </div>
-
-            <div>
-                <label for="body" class="form-label">Mensaje genérico</label>
-                <textarea id="body" name="body" class="form-control" rows="5" maxlength="4096" required>{{ old('body') }}</textarea>
-                <div class="whatsapp-field-meta">
-                    <small>Hasta 4,096 caracteres. No incluyas información financiera o sensible.</small>
-                    <span id="message-length">0 / 4096</span>
-                </div>
-                @error('body') <div class="whatsapp-error">{{ $message }}</div> @enderror
+            <div class="whatsapp-notice">
+                Plantilla Meta: <strong>{{ $templateName }}</strong> ({{ $templateLanguage }}). Meta enviará el texto aprobado de esta plantilla; no se envía texto libre ni parámetros desde el portal.
             </div>
 
             <label class="whatsapp-check whatsapp-confirmation">
                 <input type="checkbox" name="consent_confirmation" value="1" @checked(old('consent_confirmation')) required>
-                <span>Confirmo que todas las personas seleccionadas aceptaron recibir este mensaje y que el texto no contiene información sensible.</span>
+                <span>Confirmo que todas las personas seleccionadas aceptaron recibir mensajes y que la plantilla aprobada está destinada a avisos informativos.</span>
             </label>
             @error('consent_confirmation') <div class="whatsapp-error">{{ $message }}</div> @enderror
 
             <div class="whatsapp-notice">
-                Este canal es para avisos informativos permitidos, no para saldos vencidos, descuentos de liquidación ni cobranza. El texto libre solo se puede enviar dentro de las 24 horas desde el último mensaje del usuario; fuera de esa ventana se requiere una plantilla aprobada.
+                Este canal es para avisos informativos permitidos, no para saldos vencidos, descuentos de liquidación ni cobranza. Para cambiar el contenido debes editar y aprobar una plantilla en Meta, y actualizar su nombre o idioma en la configuración del proyecto.
             </div>
 
             <button type="submit" class="lb-btn lb-btn-primary" @disabled(!$isConfigured)>
@@ -134,7 +124,7 @@
                     <tr>
                         <th>Fecha</th>
                         <th>Teléfono</th>
-                        <th>Mensaje</th>
+                        <th>Plantilla / mensaje</th>
                         <th>Estado</th>
                         <th>Detalle</th>
                     </tr>
@@ -144,7 +134,7 @@
                         <tr>
                             <td>{{ $message->created_at->format('d/m/Y H:i') }}</td>
                             <td>{{ $message->recipient }}</td>
-                            <td class="whatsapp-message-preview">{{ $message->body }}</td>
+                            <td class="whatsapp-message-preview">{{ $message->template_name ? $message->template_name.' · '.$message->template_language : ($message->body ?: '—') }}</td>
                             <td><span class="whatsapp-status status-{{ $message->status }}">{{ $statusLabels[$message->status] ?? $message->status }}</span></td>
                             <td>{{ $message->error ?: $message->provider_message_id ?: '—' }}</td>
                         </tr>
@@ -162,9 +152,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const form = document.getElementById('whatsapp-message-form');
     const selectedList = document.getElementById('selected-contacts');
     const selectedCount = document.getElementById('selected-count');
-    const message = document.getElementById('body');
-    const messageLength = document.getElementById('message-length');
-    const savedMessage = document.getElementById('saved_message_id');
     const selected = new Map();
     const tableElement = $('#whatsapp-contact-table');
     const statusFilter = document.getElementById('contact-status-filter');
@@ -273,23 +260,6 @@ document.addEventListener('DOMContentLoaded', () => {
         table.draw(false);
     });
 
-    const updateLength = () => {
-        messageLength.textContent = `${message.value.length} / 4096`;
-    };
-    message.addEventListener('input', updateLength);
-    const syncSavedMessage = () => {
-        const option = savedMessage.selectedOptions[0];
-        if (option?.dataset.body) {
-            message.value = option.dataset.body;
-            message.readOnly = true;
-            updateLength();
-        } else {
-            message.readOnly = false;
-        }
-    };
-    savedMessage.addEventListener('change', syncSavedMessage);
-    syncSavedMessage();
-    updateLength();
 });
 </script>
 @endsection

@@ -33,7 +33,10 @@ class WhatsAppMessagingTest extends TestCase
             ->assertOk()
             ->assertSee('whatsapp-contact-table')
             ->assertSee('select-eligible-page')
-            ->assertSee('contact-status-filter');
+            ->assertSee('contact-status-filter')
+            ->assertSee('jaspers_market_plain_text_v1')
+            ->assertSee('en_US')
+            ->assertSee('no se envía texto libre ni parámetros');
     }
 
     public function test_contact_can_be_created_with_recorded_consent(): void
@@ -212,7 +215,6 @@ class WhatsAppMessagingTest extends TestCase
         $this->actingAs($user)
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$contact->id],
-                'body' => 'Mensaje informativo',
                 'consent_confirmation' => '1',
             ])
             ->assertRedirect(route('whatsapp.messages.create'));
@@ -220,8 +222,10 @@ class WhatsAppMessagingTest extends TestCase
         $this->assertDatabaseHas('whatsapp_messages', [
             'whatsapp_contact_id' => $contact->id,
             'recipient' => $contact->phone,
-            'body' => 'Mensaje informativo',
+            'body' => '',
             'status' => 'queued',
+            'template_name' => 'jaspers_market_plain_text_v1',
+            'template_language' => 'en_US',
             'user_id' => $user->id,
         ]);
         Queue::assertPushed(SendWhatsAppMessage::class);
@@ -242,7 +246,6 @@ class WhatsAppMessagingTest extends TestCase
             ->from(route('whatsapp.messages.create'))
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$contact->id],
-                'body' => 'Mensaje informativo',
                 'consent_confirmation' => '1',
             ])
             ->assertRedirect(route('whatsapp.messages.create'))
@@ -371,7 +374,6 @@ class WhatsAppMessagingTest extends TestCase
             ->from(route('whatsapp.messages.create'))
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$recent->id, $queued->id],
-                'body' => 'Mensaje informativo',
                 'consent_confirmation' => '1',
             ])
             ->assertRedirect(route('whatsapp.messages.create'))
@@ -405,7 +407,7 @@ class WhatsAppMessagingTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_job_sends_text_using_the_configured_cloud_api(): void
+    public function test_job_sends_meta_plain_text_template_using_the_configured_cloud_api(): void
     {
         $this->configureWhatsApp();
         $contact = WhatsAppContact::create([
@@ -418,6 +420,8 @@ class WhatsAppMessagingTest extends TestCase
             'whatsapp_contact_id' => $contact->id,
             'recipient' => $contact->phone,
             'body' => 'Mensaje informativo',
+            'template_name' => 'jaspers_market_plain_text_v1',
+            'template_language' => 'en_US',
             'status' => 'queued',
         ]);
         Http::fake([
@@ -434,10 +438,41 @@ class WhatsAppMessagingTest extends TestCase
             'provider_message_id' => 'wamid.example',
         ]);
         $this->assertTrue($contact->fresh()->last_message_sent_at->greaterThanOrEqualTo(now()->subMinute()));
-        Http::assertSent(fn ($request) => $request->url() === 'https://graph.facebook.com/v24.0/123456/messages'
+        Http::assertSent(fn ($request) => $request->url() === 'https://graph.facebook.com/v25.0/123456/messages'
             && $request->hasHeader('Authorization', 'Bearer test-token')
             && $request['to'] === '+5215512345678'
-            && $request['text']['body'] === 'Mensaje informativo');
+            && $request['messaging_product'] === 'whatsapp'
+            && $request['type'] === 'template'
+            && $request['template']['name'] === 'jaspers_market_plain_text_v1'
+            && $request['template']['language']['code'] === 'en_US'
+            && ! isset($request['template']['components'])
+            && ! isset($request['text']));
+    }
+
+    public function test_job_does_not_send_queued_messages_without_saved_template_metadata(): void
+    {
+        $contact = WhatsAppContact::create([
+            'phone' => '+5215512345678',
+            'is_opted_in' => true,
+            'opted_in_at' => now(),
+            'consent_source' => 'Formulario web',
+        ]);
+        $message = WhatsAppMessage::create([
+            'whatsapp_contact_id' => $contact->id,
+            'recipient' => $contact->phone,
+            'body' => 'Texto libre antiguo',
+            'status' => 'queued',
+        ]);
+        Http::fake();
+
+        (new SendWhatsAppMessage($message->id))->handle(app(WhatsAppCloudApi::class));
+
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'id' => $message->id,
+            'status' => 'failed',
+            'error' => 'El mensaje no tiene una plantilla Meta asignada. Vuelve a crear el envío.',
+        ]);
+        Http::assertNothingSent();
     }
 
     private function configureWhatsApp(): void
@@ -445,7 +480,9 @@ class WhatsAppMessagingTest extends TestCase
         config([
             'services.whatsapp.access_token' => 'test-token',
             'services.whatsapp.phone_number_id' => '123456',
-            'services.whatsapp.graph_api_version' => 'v24.0',
+            'services.whatsapp.graph_api_version' => 'v25.0',
+            'services.whatsapp.template_name' => 'jaspers_market_plain_text_v1',
+            'services.whatsapp.template_language' => 'en_US',
         ]);
     }
 }
