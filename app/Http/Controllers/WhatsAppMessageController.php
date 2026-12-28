@@ -1,0 +1,250 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Jobs\SendWhatsAppMessage;
+use App\Models\SavedMessage;
+use App\Models\WhatsAppContact;
+use App\Models\WhatsAppMessage;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+
+class WhatsAppMessageController extends Controller
+{
+    private const MAX_RECIPIENTS = 100;
+
+    public function create()
+    {
+        $messages = WhatsAppMessage::query()
+            ->where('channel', 'whatsapp')
+            ->latest()
+            ->limit(20)
+            ->get();
+
+        return view('whatsapp.messages.create', [
+            'messages' => $messages,
+            'isConfigured' => $this->isConfigured(),
+            'cooldownDays' => $this->repeatCooldownDays(),
+            'savedMessages' => SavedMessage::query()->where('channel', 'whatsapp')->orderBy('name')->get(),
+        ]);
+    }
+
+    public function tableContacts(Request $request)
+    {
+        $validated = $request->validate([
+            'draw' => ['nullable', 'integer', 'min:0'],
+            'start' => ['nullable', 'integer', 'min:0'],
+            'length' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'status' => ['nullable', Rule::in([
+                'all',
+                'eligible',
+                'never_sent',
+                'recently_sent',
+                'sent_cooldown_complete',
+                'queued',
+                'no_consent',
+            ])],
+            'search' => ['nullable', 'array'],
+            'search.value' => ['nullable', 'string', 'max:100'],
+            'order' => ['nullable', 'array', 'max:1'],
+            'order.0.column' => ['nullable', 'integer', 'min:0', 'max:6'],
+            'order.0.dir' => ['nullable', Rule::in(['asc', 'desc'])],
+        ]);
+
+        $cutoff = now()->subDays($this->repeatCooldownDays());
+        $query = WhatsAppContact::query()
+            ->select([
+                'id',
+                'name',
+                'phone',
+                'monto',
+                'descuento',
+                'is_opted_in',
+                'opted_out_at',
+                'last_message_sent_at',
+            ])
+            ->withExists([
+                'messages as has_pending_message' => fn ($messages) => $messages->where('channel', 'whatsapp')->whereIn('status', ['queued', 'sending']),
+            ]);
+        $recordsTotal = (clone $query)->count();
+
+        match ($validated['status'] ?? 'all') {
+            'eligible' => $this->applyEligibleFilter($query, $cutoff),
+            'never_sent' => $query->whereNull('last_message_sent_at'),
+            'recently_sent' => $query->where('last_message_sent_at', '>', $cutoff),
+            'sent_cooldown_complete' => $query->whereNotNull('last_message_sent_at')
+                ->where('last_message_sent_at', '<=', $cutoff),
+            'queued' => $query->whereHas('messages', fn ($messages) => $messages->where('channel', 'whatsapp')->whereIn('status', ['queued', 'sending'])),
+            'no_consent' => $query->where(fn ($contacts) => $contacts
+                ->where('is_opted_in', false)
+                ->orWhereNotNull('opted_out_at')),
+            default => null,
+        };
+
+        $term = trim($validated['search']['value'] ?? '');
+        if ($term !== '') {
+            $query->where(fn ($contacts) => $contacts
+                ->where('name', 'like', "%{$term}%")
+                ->orWhere('phone', 'like', "%{$term}%"));
+        }
+
+        $recordsFiltered = (clone $query)->count();
+        $orderColumns = [
+            1 => 'name',
+            2 => 'phone',
+            3 => 'monto',
+            4 => 'descuento',
+            5 => 'last_message_sent_at',
+        ];
+        $orderColumn = $validated['order'][0]['column'] ?? 5;
+        $query->orderBy(
+            $orderColumns[$orderColumn] ?? 'last_message_sent_at',
+            $validated['order'][0]['dir'] ?? 'desc'
+        )->orderBy('id');
+
+        $contacts = $query
+            ->skip($validated['start'] ?? 0)
+            ->take($validated['length'] ?? 25)
+            ->get();
+
+        $data = $contacts->map(function (WhatsAppContact $contact) use ($cutoff) {
+            $eligible = $contact->is_opted_in
+                && $contact->opted_out_at === null
+                && ($contact->last_message_sent_at === null || ! $contact->last_message_sent_at->isAfter($cutoff))
+                && ! $contact->has_pending_message;
+            $status = ! $contact->is_opted_in || $contact->opted_out_at !== null
+                ? 'Sin consentimiento'
+                : ($contact->has_pending_message
+                    ? 'En cola'
+                    : ($contact->last_message_sent_at === null
+                        ? 'Nunca enviado'
+                        : ($contact->last_message_sent_at->isAfter($cutoff)
+                            ? 'Enviado recientemente'
+                            : 'Periodo cumplido')));
+
+            return [
+                'id' => $contact->id,
+                'name' => $contact->name,
+                'phone' => $contact->phone,
+                'monto' => $contact->monto,
+                'descuento' => $contact->descuento,
+                'last_message_sent_at' => $contact->last_message_sent_at?->format('d/m/Y H:i'),
+                'status' => $status,
+                'is_eligible' => $eligible,
+            ];
+        });
+
+        return response()->json([
+            'draw' => (int) ($validated['draw'] ?? 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $data,
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        if (! $this->isConfigured()) {
+            return back()->withInput()->with(
+                'warning',
+                'Configura WhatsApp Cloud API en el archivo .env antes de iniciar envíos.'
+            );
+        }
+
+        $validated = $request->validate([
+            'contact_ids' => ['required', 'array', 'min:1', 'max:'.self::MAX_RECIPIENTS],
+            'contact_ids.*' => ['required', 'integer', 'distinct', 'exists:whatsapp_contacts,id'],
+            'body' => ['required', 'string', 'max:4096'],
+            'saved_message_id' => ['nullable', 'integer', 'exists:saved_messages,id'],
+            'consent_confirmation' => ['accepted'],
+        ], [
+            'contact_ids.max' => 'Puedes seleccionar hasta '.self::MAX_RECIPIENTS.' contactos por envío.',
+            'consent_confirmation.accepted' => 'Confirma que los destinatarios aceptaron recibir mensajes.',
+        ]);
+
+        $savedMessage = isset($validated['saved_message_id'])
+            ? SavedMessage::query()->whereKey($validated['saved_message_id'])->where('channel', 'whatsapp')->first()
+            : null;
+        if (isset($validated['saved_message_id']) && ! $savedMessage) {
+            throw ValidationException::withMessages(['saved_message_id' => 'Selecciona un mensaje informativo de WhatsApp.']);
+        }
+        if ($savedMessage?->append_financial_summary) {
+            throw ValidationException::withMessages(['saved_message_id' => 'Los datos financieros solo se pueden adjuntar a SMS.']);
+        }
+        $body = $savedMessage?->body ?? $validated['body'];
+
+        $messages = DB::transaction(function () use ($validated, $request, $body) {
+            $contacts = WhatsAppContact::query()
+                ->whereIn('id', $validated['contact_ids'])
+                ->lockForUpdate()
+                ->get();
+            $cutoff = now()->subDays($this->repeatCooldownDays());
+            $pendingContactIds = WhatsAppMessage::query()
+                ->whereIn('whatsapp_contact_id', $contacts->pluck('id'))
+                ->where('channel', 'whatsapp')
+                ->whereIn('status', ['queued', 'sending'])
+                ->pluck('whatsapp_contact_id')
+                ->all();
+
+            $ineligible = $contacts->contains(fn (WhatsAppContact $contact) => ! $contact->is_opted_in
+                || $contact->opted_out_at !== null
+                || ($contact->last_message_sent_at !== null && $contact->last_message_sent_at->isAfter($cutoff))
+                || in_array($contact->id, $pendingContactIds));
+
+            if ($contacts->count() !== count($validated['contact_ids']) || $ineligible) {
+                throw ValidationException::withMessages([
+                    'contact_ids' => 'La selección contiene contactos sin consentimiento vigente, con un envío reciente o que ya están en cola. Actualiza la lista e intenta de nuevo.',
+                ]);
+            }
+
+            return $contacts->map(fn (WhatsAppContact $contact) => WhatsAppMessage::create([
+                'whatsapp_contact_id' => $contact->id,
+                'user_id' => $request->user()->id,
+                'recipient' => $contact->phone,
+                'body' => $body,
+                'channel' => 'whatsapp',
+                'status' => 'queued',
+            ]));
+        });
+
+        foreach ($messages as $message) {
+            SendWhatsAppMessage::dispatch($message->id)->afterCommit();
+        }
+
+        return redirect()->route('whatsapp.messages.create')
+            ->with('success', "Se agregaron {$messages->count()} mensajes a la cola.");
+    }
+
+    private function isConfigured(): bool
+    {
+        $config = config('services.whatsapp');
+
+        return filled($config['access_token'])
+            && filled($config['phone_number_id'])
+            && filled($config['graph_api_version']);
+    }
+
+    private function repeatCooldownDays(): int
+    {
+        $days = config('services.whatsapp.repeat_cooldown_days');
+
+        if (! is_int($days) || $days < 1) {
+            throw new InvalidArgumentException('WHATSAPP_REPEAT_COOLDOWN_DAYS debe ser un entero mayor que cero.');
+        }
+
+        return $days;
+    }
+
+    private function applyEligibleFilter($query, $cutoff): void
+    {
+        $query->where('is_opted_in', true)
+            ->whereNull('opted_out_at')
+            ->where(fn ($contacts) => $contacts
+                ->whereNull('last_message_sent_at')
+                ->orWhere('last_message_sent_at', '<=', $cutoff))
+            ->whereDoesntHave('messages', fn ($messages) => $messages->where('channel', 'whatsapp')->whereIn('status', ['queued', 'sending']));
+    }
+}

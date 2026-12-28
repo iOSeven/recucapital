@@ -1,0 +1,193 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Jobs\SendSmsMessage;
+use App\Models\CollectionMessageSetting;
+use App\Models\OutboundMessage;
+use App\Models\SavedMessage;
+use App\Models\WhatsAppContact;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class SmsMessageController extends Controller
+{
+    private const MAX_RECIPIENTS = 100;
+
+    public function create()
+    {
+        $messages = SavedMessage::query()->where('channel', 'sms')->orderBy('name')->get();
+
+        return view('collections.send', [
+            'channel' => 'sms',
+            'messages' => $messages,
+            'history' => OutboundMessage::query()->where('channel', 'sms')->latest()->limit(30)->get(),
+            'isConfigured' => $this->isConfigured(),
+            'cooldownDays' => (int) config('services.twilio.repeat_cooldown_days'),
+            'settings' => CollectionMessageSetting::query()->firstOrFail(),
+        ]);
+    }
+
+    public function tableContacts(Request $request)
+    {
+        $validated = $request->validate([
+            'draw' => ['nullable', 'integer', 'min:0'],
+            'start' => ['nullable', 'integer', 'min:0'],
+            'length' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'search' => ['nullable', 'array'],
+            'search.value' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $cutoff = now()->subDays((int) config('services.twilio.repeat_cooldown_days'));
+        $query = WhatsAppContact::query()
+            ->select(['id', 'name', 'phone', 'monto', 'descuento', 'sms_is_opted_in', 'sms_opted_out_at', 'last_sms_sent_at'])
+            ->withExists(['messages as has_pending_message' => fn ($messages) => $messages
+                ->where('channel', 'sms')
+                ->whereIn('status', ['queued', 'sending'])]);
+        $recordsTotal = (clone $query)->count();
+
+        $query->where('sms_is_opted_in', true)
+            ->whereNull('sms_opted_out_at')
+            ->where(fn ($contacts) => $contacts->whereNull('last_sms_sent_at')->orWhere('last_sms_sent_at', '<=', $cutoff))
+            ->whereDoesntHave('messages', fn ($messages) => $messages
+                ->where('channel', 'sms')
+                ->whereIn('status', ['queued', 'sending']));
+
+        $term = trim($validated['search']['value'] ?? '');
+        if ($term !== '') {
+            $query->where(fn ($contacts) => $contacts->where('name', 'like', "%{$term}%")
+                ->orWhere('phone', 'like', "%{$term}%"));
+        }
+
+        $recordsFiltered = (clone $query)->count();
+        $contacts = $query->orderBy('name')
+            ->skip($validated['start'] ?? 0)
+            ->take($validated['length'] ?? 100)
+            ->get();
+
+        return response()->json([
+            'draw' => (int) ($validated['draw'] ?? 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $contacts->map(fn (WhatsAppContact $contact) => [
+                'id' => $contact->id,
+                'name' => $contact->name,
+                'phone' => $contact->phone,
+                'monto' => $contact->monto,
+                'descuento' => $contact->descuento,
+                'last_message_sent_at' => $contact->last_sms_sent_at?->format('d/m/Y H:i'),
+                'status' => 'Elegible SMS',
+                'is_eligible' => true,
+            ]),
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        if (! $this->isConfigured()) {
+            return back()->withInput()->with('warning', 'Configura las credenciales de Twilio en .env.');
+        }
+
+        $validated = $request->validate([
+            'contact_ids' => ['required', 'array', 'min:1', 'max:'.self::MAX_RECIPIENTS],
+            'contact_ids.*' => ['required', 'integer', 'distinct', 'exists:whatsapp_contacts,id'],
+            'saved_message_id' => ['required', 'integer', 'exists:saved_messages,id'],
+            'consent_confirmation' => ['accepted'],
+        ]);
+
+        $template = SavedMessage::query()
+            ->whereKey($validated['saved_message_id'])
+            ->where('channel', 'sms')
+            ->first();
+
+        if (! $template) {
+            throw ValidationException::withMessages(['saved_message_id' => 'Selecciona una plantilla SMS de cobranza.']);
+        }
+
+        $queued = DB::transaction(function () use ($validated, $request, $template) {
+            $contacts = WhatsAppContact::query()->whereIn('id', $validated['contact_ids'])->lockForUpdate()->get();
+            $cutoff = now()->subDays((int) config('services.twilio.repeat_cooldown_days'));
+            $settings = CollectionMessageSetting::query()->firstOrFail();
+            $messages = collect();
+
+            foreach ($contacts as $contact) {
+                $pending = $contact->messages()->where('channel', 'sms')->whereIn('status', ['queued', 'sending'])->exists();
+                if ($contacts->count() !== count($validated['contact_ids'])
+                    || ! $contact->sms_is_opted_in
+                    || $contact->sms_opted_out_at !== null
+                    || ($contact->last_sms_sent_at && $contact->last_sms_sent_at->isAfter($cutoff))
+                    || $pending) {
+                    throw ValidationException::withMessages(['contact_ids' => 'La selección contiene contactos SMS sin consentimiento, con envío reciente o pendiente.']);
+                }
+
+                $body = $template->body;
+                if ($template->append_financial_summary) {
+                    $balanceCents = $this->parseMoneyCents($contact->monto);
+                    $discountBasisPoints = $this->parsePercentageBasisPoints($contact->descuento);
+                    $discountCents = intdiv(($balanceCents * $discountBasisPoints) + 5000, 10000);
+                    $settlementCents = $balanceCents - $discountCents;
+                    $discountWhole = intdiv($discountBasisPoints, 100);
+                    $discountFraction = $discountBasisPoints % 100;
+                    $discountText = $discountFraction === 0
+                        ? (string) $discountWhole
+                        : rtrim($discountWhole.'.'.str_pad((string) $discountFraction, 2, '0', STR_PAD_LEFT), '0');
+                    $body .= "\n\n{$settings->balance_label} $ ".$this->formatMoneyCents($balanceCents)
+                        ."\n{$settings->discount_label} {$discountText}%"
+                        ."\n{$settings->settlement_label} $ ".$this->formatMoneyCents($settlementCents);
+                }
+
+                $messages->push(OutboundMessage::create([
+                    'whatsapp_contact_id' => $contact->id,
+                    'user_id' => $request->user()->id,
+                    'recipient' => $contact->phone,
+                    'body' => $body,
+                    'channel' => 'sms',
+                    'status' => 'queued',
+                ]));
+            }
+
+            return $messages;
+        });
+
+        foreach ($queued as $message) {
+            SendSmsMessage::dispatch($message->id)->afterCommit();
+        }
+
+        return redirect()->route('collections.sms.create')->with('success', "Se agregaron {$queued->count()} SMS a la cola.");
+    }
+
+    private function parseMoneyCents(?string $value): int
+    {
+        if ($value === null || ! preg_match('/^(\d{1,12})(?:\.(\d{1,2}))?$/', trim($value), $parts)) {
+            throw ValidationException::withMessages(['contact_ids' => 'Cada contacto SMS debe tener un saldo decimal válido, por ejemplo 3379.37.']);
+        }
+
+        return ((int) $parts[1] * 100) + (int) str_pad($parts[2] ?? '', 2, '0');
+    }
+
+    private function parsePercentageBasisPoints(?string $value): int
+    {
+        if ($value === null || ! preg_match('/^(100(?:\.0{1,2})?|(?:\d{1,2})(?:\.\d{1,2})?)%$/', trim($value), $parts)) {
+            throw ValidationException::withMessages(['contact_ids' => 'Cada contacto SMS debe tener un descuento porcentual válido, por ejemplo 15%.']);
+        }
+
+        [$whole, $fraction] = array_pad(explode('.', $parts[1]), 2, '');
+
+        return ((int) $whole * 100) + (int) str_pad($fraction, 2, '0');
+    }
+
+    private function formatMoneyCents(int $cents): string
+    {
+        return number_format(intdiv($cents, 100), 0, '.', ',').'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+    }
+
+    private function isConfigured(): bool
+    {
+        $config = config('services.twilio');
+
+        return filled($config['account_sid'])
+            && filled($config['auth_token'])
+            && (filled($config['from']) || filled($config['messaging_service_sid']));
+    }
+}

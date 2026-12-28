@@ -50,6 +50,24 @@ body.sidebar-collapsed .app-sidebar {
     gap: 8px;
 }
 
+.nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.nav-subitems {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: 14px;
+}
+
+.nav-subitems .nav-item {
+    padding: 9px 12px;
+    font-size: 13px;
+}
+
 /* ITEM */
 .nav-item {
     display: flex;
@@ -103,6 +121,10 @@ body.sidebar-collapsed .nav-item {
     font-size: 0;
     opacity: 0;
     pointer-events: none;
+}
+
+body.sidebar-collapsed .nav-subitems {
+    padding-left: 0;
 }
 
 body.sidebar-collapsed .nav-item {

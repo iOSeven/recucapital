@@ -1,0 +1,240 @@
+.whatsapp-page .dashboard-header {
+    align-items: flex-start;
+}
+
+.whatsapp-compose-card,
+.whatsapp-history,
+.whatsapp-form-card,
+.whatsapp-import-card {
+    margin-bottom: 20px;
+}
+
+.whatsapp-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.whatsapp-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.whatsapp-contact-filter {
+    display: grid;
+    max-width: 520px;
+    gap: 6px;
+}
+
+.whatsapp-selection-toolbar,
+.whatsapp-import-form {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.whatsapp-selection-toolbar strong {
+    color: #7c0a2a;
+}
+
+.whatsapp-contact-table-wrap {
+    min-height: 180px;
+}
+
+.whatsapp-contact-checkbox {
+    width: 18px;
+    height: 18px;
+    accent-color: #7c0a2a;
+}
+
+.whatsapp-selected-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.whatsapp-selected-chip {
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(124, 10, 42, .08);
+    color: #7c0a2a;
+    font-size: 12px;
+}
+
+.whatsapp-import-form > div {
+    display: grid;
+    flex: 1;
+    min-width: 280px;
+    gap: 6px;
+}
+
+.whatsapp-import-card .card-header-row {
+    align-items: center;
+}
+
+.whatsapp-contact-table-wrap .dataTables_wrapper {
+    margin-top: 12px;
+}
+
+.whatsapp-contact-table-wrap .dataTables_filter input,
+.whatsapp-contact-table-wrap .dataTables_length select {
+    margin: 0 6px;
+}
+
+.whatsapp-contact-table-wrap table th:first-child,
+.whatsapp-contact-table-wrap table td:first-child {
+    width: 42px;
+    text-align: center;
+}
+
+.whatsapp-consent-box {
+    display: grid;
+    gap: 16px;
+    padding: 18px;
+    border: 1px solid rgba(124, 10, 42, .12);
+    border-radius: 14px;
+    background: #fffafb;
+}
+
+.whatsapp-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    color: #334155;
+    line-height: 1.5;
+}
+
+.whatsapp-check input {
+    margin-top: 5px;
+    accent-color: #7c0a2a;
+}
+
+.whatsapp-form-actions,
+.whatsapp-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.whatsapp-row-actions form {
+    margin: 0;
+}
+
+.lb-btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    padding: 0 16px;
+    border: 1px solid #fecaca;
+    border-radius: var(--radius);
+    background: #fff;
+    color: #b91c1c;
+    font-weight: 600;
+}
+
+.lb-btn-danger:hover {
+    background: #fef2f2;
+}
+
+.whatsapp-notice,
+.whatsapp-notice-warning {
+    padding: 14px 16px;
+    border: 1px solid rgba(124, 10, 42, .12);
+    border-radius: 12px;
+    background: #fff;
+    color: #475569;
+    line-height: 1.55;
+}
+
+.whatsapp-notice-warning {
+    margin-bottom: 18px;
+    border-color: rgba(200, 162, 74, .35);
+    background: rgba(200, 162, 74, .12);
+    color: #785b12;
+}
+
+.whatsapp-field-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.whatsapp-field-meta,
+.whatsapp-muted,
+.whatsapp-page .form-text {
+    color: #64748b;
+    font-size: 13px;
+}
+
+.whatsapp-confirmation {
+    padding: 14px;
+    border-radius: 10px;
+    background: #fffafb;
+}
+
+.whatsapp-field-meta {
+    margin-top: 6px;
+}
+
+.whatsapp-error {
+    margin-top: 5px;
+    color: #b91c1c;
+    font-size: 13px;
+}
+
+.whatsapp-status {
+    display: inline-flex;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.whatsapp-status.is-active,
+.whatsapp-status.status-sent {
+    background: rgba(22, 163, 74, .10);
+    color: #15803d;
+}
+
+.whatsapp-status.is-inactive,
+.whatsapp-status.status-failed {
+    background: rgba(220, 38, 38, .10);
+    color: #b91c1c;
+}
+
+.whatsapp-status.status-queued,
+.whatsapp-status.status-sending {
+    background: rgba(200, 162, 74, .18);
+    color: #8a6714;
+}
+
+.whatsapp-status.status-cancelled {
+    background: #e2e8f0;
+    color: #475569;
+}
+
+.whatsapp-message-preview {
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+    .whatsapp-form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .whatsapp-selection-toolbar {
+        align-items: stretch;
+    }
+}

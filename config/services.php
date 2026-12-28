@@ -35,4 +35,20 @@ return [
         ],
     ],
 
+    'whatsapp' => [
+        'access_token' => env('WHATSAPP_ACCESS_TOKEN'),
+        'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
+        'graph_api_version' => env('WHATSAPP_GRAPH_API_VERSION'),
+        'repeat_cooldown_days' => (int) env('WHATSAPP_REPEAT_COOLDOWN_DAYS', 7),
+    ],
+
+    'twilio' => [
+        'account_sid' => env('TWILIO_ACCOUNT_SID'),
+        'auth_token' => env('TWILIO_AUTH_TOKEN'),
+        'from' => env('TWILIO_FROM'),
+        'messaging_service_sid' => env('TWILIO_MESSAGING_SERVICE_SID'),
+        'status_callback_url' => env('TWILIO_STATUS_CALLBACK_URL'),
+        'repeat_cooldown_days' => (int) env('SMS_REPEAT_COOLDOWN_DAYS', 7),
+    ],
+
 ];

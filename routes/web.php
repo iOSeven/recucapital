@@ -1,12 +1,22 @@
 <?php
 
-use App\Http\Controllers\ProfileController;
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\HomeController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PersonnelController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SavedMessageController;
+use App\Http\Controllers\SmsMessageController;
+use App\Http\Controllers\TwilioWebhookController;
+use App\Http\Controllers\WhatsAppContactController;
+use App\Http\Controllers\WhatsAppMessageController;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/', [HomeController::class, 'index']);
+
+Route::prefix('webhooks/twilio')->name('webhooks.twilio.')->group(function () {
+    Route::post('/inbound', [TwilioWebhookController::class, 'inbound'])->name('inbound');
+    Route::post('/status', [TwilioWebhookController::class, 'status'])->name('status');
+});
 
 Route::middleware(['auth', 'verified'])->group(function () {
     // Dashboard route
@@ -23,14 +33,41 @@ Route::middleware('auth')->group(function () {
     // Personnel routes
     Route::get('/dashboard/company/{company}', [PersonnelController::class, 'index'])
         ->name('personnel.index');
-    //Route::post('/dashboard/company/{company}/sync', [PersonnelController::class, 'sync'])
-      //  ->name('personnel.sync');
+    // Route::post('/dashboard/company/{company}/sync', [PersonnelController::class, 'sync'])
+    //  ->name('personnel.sync');
     Route::get('/dashboard/company/{company}/export', [PersonnelController::class, 'export'])
         ->name('personnel.export');
 
-    //Provicional
+    // Provicional
     Route::post('/dashboard/personnel/sync', [PersonnelController::class, 'sync'])
-    ->name('personnel.sync');
+        ->name('personnel.sync');
+
+    Route::get('/whatsapp/contacts/template', [WhatsAppContactController::class, 'template'])
+        ->name('whatsapp.contacts.template');
+    Route::post('/whatsapp/contacts/import', [WhatsAppContactController::class, 'import'])
+        ->middleware('throttle:10,1')
+        ->name('whatsapp.contacts.import');
+    Route::resource('whatsapp/contacts', WhatsAppContactController::class)
+        ->except('show')
+        ->names('whatsapp.contacts');
+    Route::get('/whatsapp/messages', [WhatsAppMessageController::class, 'create'])
+        ->name('whatsapp.messages.create');
+    Route::get('/whatsapp/contact-table', [WhatsAppMessageController::class, 'tableContacts'])
+        ->name('whatsapp.contacts.table');
+    Route::post('/whatsapp/messages', [WhatsAppMessageController::class, 'store'])
+        ->middleware('throttle:10,1')
+        ->name('whatsapp.messages.store');
+
+    Route::prefix('cobranza-inteligente')->name('collections.')->group(function () {
+        Route::get('/mensajes', [SavedMessageController::class, 'index'])->name('messages.index');
+        Route::post('/mensajes', [SavedMessageController::class, 'store'])->name('messages.store');
+        Route::put('/mensajes/{savedMessage}', [SavedMessageController::class, 'update'])->name('messages.update');
+        Route::delete('/mensajes/{savedMessage}', [SavedMessageController::class, 'destroy'])->name('messages.destroy');
+        Route::put('/configuracion', [SavedMessageController::class, 'updateSettings'])->name('messages.settings');
+        Route::get('/sms', [SmsMessageController::class, 'create'])->name('sms.create');
+        Route::get('/sms/contactos', [SmsMessageController::class, 'tableContacts'])->name('sms.contacts');
+        Route::post('/sms', [SmsMessageController::class, 'store'])->middleware('throttle:10,1')->name('sms.store');
+    });
 });
 
 require __DIR__.'/auth.php';

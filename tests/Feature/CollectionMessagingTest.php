@@ -1,0 +1,294 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\SendSmsMessage;
+use App\Models\OutboundMessage;
+use App\Models\SavedMessage;
+use App\Models\User;
+use App\Models\WhatsAppContact;
+use App\Services\Integrations\TwilioSms;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Tests\TestCase;
+use Twilio\Security\RequestValidator;
+
+class CollectionMessagingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_collection_pages_render_with_channel_separation(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get(route('collections.messages.index'))
+            ->assertOk()
+            ->assertSee('Administración de mensajes')
+            ->assertSee('WhatsApp no admite el resumen de cobranza');
+
+        $this->get(route('collections.sms.create'))
+            ->assertOk()
+            ->assertSee('Enviar SMS de cobranza');
+    }
+
+    public function test_saved_messages_are_channel_specific_and_collection_labels_are_editable(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->post(route('collections.messages.store'), [
+                'name' => 'Aviso con resumen',
+                'channel' => 'sms',
+                'body' => 'Hola, revisa tu cuenta.',
+                'append_financial_summary' => '1',
+            ])
+            ->assertRedirect(route('collections.messages.index'));
+
+        $this->assertDatabaseHas('saved_messages', [
+            'name' => 'Aviso con resumen',
+            'channel' => 'sms',
+            'append_financial_summary' => true,
+        ]);
+
+        $this->put(route('collections.messages.settings'), [
+            'balance_label' => 'Principal:',
+            'discount_label' => 'Beneficio:',
+            'settlement_label' => 'Total:',
+        ])->assertRedirect(route('collections.messages.index'));
+
+        $this->assertDatabaseHas('collection_message_settings', [
+            'id' => 1,
+            'balance_label' => 'Principal:',
+            'discount_label' => 'Beneficio:',
+            'settlement_label' => 'Total:',
+        ]);
+    }
+
+    public function test_sms_queues_contact_specific_financial_summary_using_integer_cents(): void
+    {
+        Queue::fake();
+        config([
+            'services.twilio.account_sid' => 'ACtest',
+            'services.twilio.auth_token' => 'test-auth',
+            'services.twilio.from' => '+15005550006',
+            'services.twilio.messaging_service_sid' => null,
+            'services.twilio.repeat_cooldown_days' => 7,
+        ]);
+        $contact = WhatsAppContact::create([
+            'name' => 'Ana',
+            'phone' => '+523337833328',
+            'monto' => '3379.37',
+            'descuento' => '60%',
+            'sms_is_opted_in' => true,
+            'sms_opted_in_at' => now(),
+            'sms_consent_source' => 'Formulario SMS',
+        ]);
+        $template = SavedMessage::create([
+            'name' => 'Aviso',
+            'channel' => 'sms',
+            'body' => 'Hola Ana.',
+            'append_financial_summary' => true,
+        ]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->post(route('collections.sms.store'), [
+                'contact_ids' => [$contact->id],
+                'saved_message_id' => $template->id,
+                'consent_confirmation' => '1',
+            ])
+            ->assertRedirect(route('collections.sms.create'));
+
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'whatsapp_contact_id' => $contact->id,
+            'channel' => 'sms',
+            'body' => "Hola Ana.\n\nSaldo pendiente: $ 3,379.37\nDescuento: 60%\nSaldo a liquidar: $ 1,351.75",
+            'status' => 'queued',
+        ]);
+        $this->assertFalse($contact->fresh()->is_opted_in);
+        $this->assertNull($contact->fresh()->last_message_sent_at);
+        Queue::assertPushed(SendSmsMessage::class);
+    }
+
+    public function test_sms_template_cannot_be_sent_through_whatsapp(): void
+    {
+        Queue::fake();
+        config([
+            'services.whatsapp.access_token' => 'test-token',
+            'services.whatsapp.phone_number_id' => '123456',
+            'services.whatsapp.graph_api_version' => 'v25.0',
+        ]);
+        $contact = WhatsAppContact::create([
+            'phone' => '+523337833328',
+            'is_opted_in' => true,
+        ]);
+        $smsTemplate = SavedMessage::create([
+            'name' => 'Cobranza',
+            'channel' => 'sms',
+            'body' => 'Saldo vencido',
+            'append_financial_summary' => true,
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->from(route('whatsapp.messages.create'))
+            ->post(route('whatsapp.messages.store'), [
+                'contact_ids' => [$contact->id],
+                'saved_message_id' => $smsTemplate->id,
+                'body' => 'Saldo vencido',
+                'consent_confirmation' => '1',
+            ])
+            ->assertRedirect(route('whatsapp.messages.create'))
+            ->assertSessionHasErrors('saved_message_id');
+
+        $this->assertDatabaseCount('whatsapp_messages', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_sms_rejects_contacts_without_sms_consent_and_invalid_financial_data(): void
+    {
+        Queue::fake();
+        config([
+            'services.twilio.account_sid' => 'ACtest',
+            'services.twilio.auth_token' => 'test-auth',
+            'services.twilio.from' => '+15005550006',
+            'services.twilio.repeat_cooldown_days' => 7,
+        ]);
+        $contact = WhatsAppContact::create([
+            'phone' => '+523337833328',
+            'monto' => '3,379.37',
+            'descuento' => '60%',
+            'is_opted_in' => true,
+            'sms_is_opted_in' => false,
+        ]);
+        $template = SavedMessage::create([
+            'name' => 'Aviso',
+            'channel' => 'sms',
+            'body' => 'Aviso.',
+            'append_financial_summary' => true,
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->from(route('collections.sms.create'))
+            ->post(route('collections.sms.store'), [
+                'contact_ids' => [$contact->id],
+                'saved_message_id' => $template->id,
+                'consent_confirmation' => '1',
+            ])
+            ->assertRedirect(route('collections.sms.create'))
+            ->assertSessionHasErrors('contact_ids');
+
+        $this->assertDatabaseCount('whatsapp_messages', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_sms_does_not_queue_when_financial_data_cannot_be_parsed(): void
+    {
+        Queue::fake();
+        config([
+            'services.twilio.account_sid' => 'ACtest',
+            'services.twilio.auth_token' => 'test-auth',
+            'services.twilio.from' => '+15005550006',
+            'services.twilio.repeat_cooldown_days' => 7,
+        ]);
+        $contact = WhatsAppContact::create([
+            'phone' => '+523337833328',
+            'monto' => '$3,379.37',
+            'descuento' => '60%',
+            'sms_is_opted_in' => true,
+            'sms_consent_source' => 'Formulario SMS',
+        ]);
+        $template = SavedMessage::create([
+            'name' => 'Aviso',
+            'channel' => 'sms',
+            'body' => 'Aviso.',
+            'append_financial_summary' => true,
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->from(route('collections.sms.create'))
+            ->post(route('collections.sms.store'), [
+                'contact_ids' => [$contact->id],
+                'saved_message_id' => $template->id,
+                'consent_confirmation' => '1',
+            ])
+            ->assertRedirect(route('collections.sms.create'))
+            ->assertSessionHasErrors('contact_ids');
+
+        $this->assertDatabaseCount('whatsapp_messages', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_sms_job_uses_twilio_adapter_and_saves_provider_sid(): void
+    {
+        $contact = WhatsAppContact::create([
+            'phone' => '+523337833328',
+            'sms_is_opted_in' => true,
+        ]);
+        $message = OutboundMessage::create([
+            'whatsapp_contact_id' => $contact->id,
+            'recipient' => $contact->phone,
+            'body' => 'Mensaje SMS.',
+            'channel' => 'sms',
+            'status' => 'queued',
+        ]);
+        $twilio = $this->createMock(TwilioSms::class);
+        $twilio->expects($this->once())
+            ->method('send')
+            ->with($contact->phone, 'Mensaje SMS.', null)
+            ->willReturn('SM123');
+
+        (new SendSmsMessage($message->id))->handle($twilio);
+
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'id' => $message->id,
+            'status' => 'sent',
+            'provider_message_id' => 'SM123',
+        ]);
+        $this->assertNotNull($contact->fresh()->last_sms_sent_at);
+    }
+
+    public function test_signed_twilio_stop_webhook_revokes_sms_consent_only(): void
+    {
+        config(['services.twilio.auth_token' => 'test-auth']);
+        $contact = WhatsAppContact::create([
+            'phone' => '+523337833328',
+            'is_opted_in' => true,
+            'sms_is_opted_in' => true,
+            'sms_opted_in_at' => now(),
+        ]);
+        $url = route('webhooks.twilio.inbound');
+        $parameters = ['From' => $contact->phone, 'Body' => 'STOP'];
+        $signature = (new RequestValidator('test-auth'))->computeSignature($url, $parameters);
+
+        $this->post($url, $parameters, ['X-Twilio-Signature' => $signature])->assertOk();
+
+        $this->assertFalse($contact->fresh()->sms_is_opted_in);
+        $this->assertTrue($contact->fresh()->is_opted_in);
+        $this->assertNotNull($contact->fresh()->sms_opted_out_at);
+    }
+
+    public function test_twilio_status_webhook_updates_delivery_state_only_for_matching_sms_sid(): void
+    {
+        config(['services.twilio.auth_token' => 'test-auth']);
+        $message = OutboundMessage::create([
+            'recipient' => '+523337833328',
+            'body' => 'Mensaje SMS.',
+            'channel' => 'sms',
+            'status' => 'sent',
+            'provider_message_id' => 'SM123',
+        ]);
+        $url = route('webhooks.twilio.status').'?message_id='.$message->id;
+        $parameters = [
+            'MessageSid' => 'SM123',
+            'MessageStatus' => 'delivered',
+        ];
+        $signature = (new RequestValidator('test-auth'))->computeSignature($url, $parameters);
+
+        $this->post($url, $parameters, ['X-Twilio-Signature' => $signature])->assertNoContent();
+
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'id' => $message->id,
+            'channel' => 'sms',
+            'status' => 'delivered',
+        ]);
+    }
+}

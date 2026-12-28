@@ -1,58 +1,151 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Recucapital
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Aplicación web de gestión de cartera construida con Laravel. Incluye el envío de mensajes informativos por WhatsApp Cloud API y un flujo SMS independiente para mensajes de cobranza.
 
-## About Laravel
+## Funcionalidades de WhatsApp
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- Alta, consulta, edición y baja de contactos.
+- Registro del consentimiento y su origen; solo los contactos con consentimiento vigente aparecen como destinatarios.
+- Selección de hasta 100 destinatarios por lote.
+- Tabla de destinatarios con búsqueda, paginación y filtros por elegibilidad, consentimiento, mensajes recientes, historial de envíos y trabajos en cola.
+- Importación masiva de contactos desde Excel o CSV con nombre, teléfono, monto y descuento; todas las columnas se manejan como texto y el descuento usa formato de porcentaje (por ejemplo, `60%`).
+- Periodo configurable para evitar repetir mensajes. El valor predeterminado es 7 días.
+- Historial por destinatario. La fecha del último envío se registra cuando la API acepta el mensaje.
+- Envío en segundo plano a través de la cola de Laravel.
+- Módulo **Cobranza inteligente** con envíos SMS mediante Twilio, plantillas guardadas separadas por canal y administración de etiquetas del resumen financiero SMS.
+- Consentimiento, bajas y periodo de repetición gestionados de forma independiente para WhatsApp y SMS.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Requisitos
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- PHP 8.3 o posterior y Composer.
+- Node.js y npm para compilar los recursos de la interfaz.
+- MySQL o SQLite configurado en `.env`.
+- Una cuenta de Meta y una cuenta de WhatsApp Business Platform para habilitar envíos reales.
+- Una cuenta de Twilio y un remitente o Messaging Service compatible con México para SMS.
 
-## Learning Laravel
+## Instalación y ejecución local
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+1. Instala dependencias y prepara el entorno:
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+   ```bash
+   composer install
+   cp .env.example .env
+   php artisan key:generate
+   npm install
+   npm run build
+   ```
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+2. Configura la conexión a la base de datos en `.env` y ejecuta las migraciones:
 
-## Agentic Development
+   ```bash
+   php artisan migrate
+   ```
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+3. En una terminal, inicia el servidor:
+
+   ```bash
+   php artisan serve
+   ```
+
+4. En otra terminal, inicia el trabajador de la cola para procesar los mensajes:
+
+   ```bash
+   php artisan queue:work
+   ```
+
+Por defecto, Laravel publica el sitio local en `http://127.0.0.1:8000`. Los mensajes no se procesan mientras no haya un trabajador de cola en ejecución.
+
+## Cuenta local de pruebas
+
+El proyecto no tiene roles ni permisos asignables por usuario: las pantallas internas están disponibles para cualquier usuario autenticado. La cuenta siguiente es únicamente para desarrollo local y pruebas; no se crea en producción.
+
+1. En `.env`, configura las variables locales:
+
+   ```env
+   TEST_USER_EMAIL=pruebas@pruebas.com
+   TEST_USER_PASSWORD=tu_clave_local
+   ```
+
+   La contraseña se configura de forma privada en `.env`; no la guardes en este README ni en el repositorio.
+2. Crea o actualiza la cuenta con:
+
+   ```bash
+   php artisan db:seed --class=UserSeeder
+   ```
+
+3. Inicia sesión en `/login` con el correo indicado y la contraseña que configuraste en `.env`.
+
+El seeder es repetible: si el correo ya existe, actualiza esa misma cuenta y su contraseña, sin crear duplicados. No lo ejecutes con credenciales débiles ni uses esta cuenta en producción.
+
+## Crear una cuenta de WhatsApp Business Platform
+
+La integración de este proyecto utiliza **WhatsApp Business Platform Cloud API**. No utiliza automatización de WhatsApp Web ni la aplicación móvil para enviar mensajes.
+
+1. Crea o utiliza una cuenta de Meta Business en [Meta Business Suite](https://business.facebook.com/). Completa los datos de la empresa y la verificación empresarial si Meta la solicita para las funciones que necesitas.
+2. Crea una cuenta de desarrollador en [Meta for Developers](https://developers.facebook.com/) y registra una aplicación de tipo **Business**.
+3. En el panel de la aplicación, agrega el producto **WhatsApp** y vincula o crea una cuenta de WhatsApp Business (WABA).
+4. Para probar, comienza con el número de prueba y añade como destinatario un teléfono que controles. Meta puede exigir que el destinatario autorice ese número de prueba.
+5. Para producción, registra un número telefónico en la cuenta de WhatsApp Business, verifica el código enviado por SMS o llamada y completa la configuración del nombre para mostrar. Sigue los requisitos que muestre Meta para ese número; no lo mantengas registrado simultáneamente en otra aplicación salvo que Meta habilite oficialmente la coexistencia.
+6. Conserva el **Phone Number ID** y la cuenta WABA que aparecen en la sección **WhatsApp → API Setup** de la aplicación. El proyecto necesita el Phone Number ID, no el número de teléfono visible.
+
+Consulta la [guía oficial de inicio de Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/get-started) para ver los requisitos y pasos vigentes en Meta.
+
+## Crear el token y configurar la API en el proyecto
+
+1. En **WhatsApp → API Setup**, usa primero el token temporal y el número de prueba para validar la conexión.
+2. Para una integración duradera, crea un usuario del sistema desde la configuración de tu negocio en Meta, asígnale la aplicación y los activos de WhatsApp necesarios y genera un token con los permisos requeridos. Para enviar mensajes, normalmente se requiere `whatsapp_business_messaging`; añade `whatsapp_business_management` solo si las operaciones que habilites lo necesitan.
+3. Copia el token y el Phone Number ID en el archivo `.env` local del proyecto:
+
+   ```env
+   WHATSAPP_ACCESS_TOKEN=token_privado_de_meta
+   WHATSAPP_PHONE_NUMBER_ID=id_del_numero
+   WHATSAPP_GRAPH_API_VERSION=vXX.X
+   WHATSAPP_REPEAT_COOLDOWN_DAYS=7
+   ```
+
+   Sustituye `vXX.X` por una versión de Graph API vigente que esté disponible para tu aplicación. No copies credenciales reales a `.env.example`, al README ni al repositorio.
+4. Limpia la configuración en caché y reinicia el trabajador para que Laravel lea los nuevos valores:
+
+   ```bash
+   php artisan config:clear
+   php artisan queue:restart
+   ```
+
+   Si todavía no hay un trabajador ejecutándose, inicia uno con `php artisan queue:work`.
+5. Abre el panel, registra contactos con consentimiento verificable y usa primero un número de prueba controlado por ti. La conexión queda configurada cuando el formulario permite agregar el lote a la cola y el historial muestra la aceptación de Meta.
+
+La configuración `WHATSAPP_REPEAT_COOLDOWN_DAYS` debe ser un entero positivo. Después del periodo configurado, el contacto puede volver a seleccionarse si conserva el consentimiento vigente y no tiene otro mensaje pendiente.
+
+## Reglas y limitaciones de mensajería
+
+- Este panel envía mensajes de texto genéricos y solo a contactos que constan como suscritos. Registra las bajas en el directorio.
+- Los mensajes de texto libres solo se permiten dentro de la ventana de atención de WhatsApp (24 horas desde el último mensaje del usuario). Para iniciar conversaciones fuera de esa ventana se necesita una plantilla aprobada; este proyecto todavía no implementa plantillas.
+- El estado **Aceptado por API** significa que Meta aceptó la solicitud; no confirma que el mensaje se haya entregado o leído.
+- En **Gestionar contactos** puedes descargar una plantilla Excel y subir archivos `.xlsx`, `.xls` o `.csv` de hasta 10 MB y 5,000 filas. Los encabezados requeridos son `nombre`, `telefono`, `monto` y `descuento`; todas las celdas deben tratarse como texto. El descuento debe incluir el signo de porcentaje y estar entre `0%` y `100%` (por ejemplo, `60%`); el teléfono debe incluir el código de país (E.164). Si el CSV elimina el `+`, conserva los dígitos internacionales para que el sistema lo restaure.
+- En **Cobranza inteligente → Administración de mensajes** crea mensajes guardados asignados a SMS o WhatsApp. Los mensajes WhatsApp deben ser genuinamente informativos y no incluyen el resumen financiero de cobranza. Los resúmenes de saldo/descuento se limitan al canal SMS.
+- Para SMS, `monto` debe ser un decimal de texto sin símbolos ni separadores (por ejemplo `3379.37`) y `descuento` un porcentaje como `15%`. La liquidación se calcula en centavos como `saldo - saldo × porcentaje`; las etiquetas son editables desde Administración de mensajes. Los contactos nuevos requieren consentimiento SMS expreso separado del consentimiento WhatsApp.
+- Para habilitar Twilio, configura en `.env` `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` y uno de `TWILIO_FROM` o `TWILIO_MESSAGING_SERVICE_SID`. Opcionalmente, define `SMS_REPEAT_COOLDOWN_DAYS` (7 por defecto) y `TWILIO_STATUS_CALLBACK_URL` con la URL pública HTTPS del endpoint `/webhooks/twilio/status`. Reinicia los workers tras modificar `.env`.
+- En la consola Twilio, configura el webhook de mensajes entrantes del número o Messaging Service a `https://TU-DOMINIO/webhooks/twilio/inbound` con método POST. Los webhooks se validan mediante la firma de Twilio; para pruebas locales, expón temporalmente el servidor mediante un túnel HTTPS y configura la URL pública exacta. Sin webhook público, los SMS se pueden enviar pero no se procesarán respuestas STOP ni se recibirán estados de entrega.
+- Twilio publica tarifas por segmento, y el uso de caracteres acentuados puede aumentar el número de segmentos SMS. Consulta las [tarifas de México](https://www.twilio.com/en-us/sms/pricing/mx) y los [requisitos locales](https://www.twilio.com/en-us/guidelines/mx/sms). Verifica consentimiento, políticas del proveedor y normativa aplicable antes de enviar; la integración no sustituye revisión legal.
+- Los contactos nuevos importados quedan sin consentimiento y no pueden enviarse hasta registrar su autorización. Si el teléfono ya existe, la importación solo actualiza nombre, monto y descuento; no altera consentimiento, bajas ni fecha del último envío. Monto y descuento se almacenan para la gestión del contacto y no se agregan automáticamente al mensaje genérico.
+- No están implementados los webhooks para procesar automáticamente palabras de baja ni para recibir estados de entrega. Una persona operadora debe registrar las bajas en el directorio.
+- Las rutas usan la autenticación existente en la aplicación, pero todavía no hay autorización por roles. Restringe las cuentas que pueden acceder al panel.
+- Cumple las políticas de WhatsApp y la legislación aplicable sobre consentimiento, privacidad y comunicaciones.
+
+## Pruebas
+
+Ejecuta la suite del proyecto con:
 
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+php artisan test
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+## Documentación
 
-## Contributing
+- [Documentación de WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/)
+- [Documentación de Laravel](https://laravel.com/docs)
+- [Documentación de Twilio SMS](https://www.twilio.com/docs/messaging)
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## Licencia
 
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Este proyecto utiliza la licencia MIT.

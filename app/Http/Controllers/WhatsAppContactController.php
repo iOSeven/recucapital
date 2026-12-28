@@ -1,0 +1,274 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Exports\WhatsAppContactsTemplateExport;
+use App\Imports\WhatsAppContactsImport;
+use App\Models\WhatsAppContact;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Maatwebsite\Excel\Excel as ExcelWriter;
+use Maatwebsite\Excel\Facades\Excel;
+
+class WhatsAppContactController extends Controller
+{
+    public function index()
+    {
+        $contacts = WhatsAppContact::query()
+            ->latest()
+            ->paginate(25);
+
+        return view('whatsapp.contacts.index', compact('contacts'));
+    }
+
+    public function import(Request $request)
+    {
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:10240'],
+        ], [
+            'file.mimes' => 'Sube un archivo Excel (.xlsx o .xls) o CSV.',
+            'file.max' => 'El archivo no puede superar 10 MB.',
+        ]);
+
+        $import = new WhatsAppContactsImport;
+        Excel::import($import, $validated['file']);
+        $rows = $import->rows;
+        if ($rows->isEmpty()) {
+            throw ValidationException::withMessages([
+                'file' => 'El archivo no contiene filas para importar.',
+            ]);
+        }
+
+        $requiredHeaders = ['nombre', 'telefono', 'monto', 'descuento'];
+        $firstRow = $rows->first();
+        $headers = $firstRow instanceof Collection
+            ? array_keys($firstRow->all())
+            : array_keys($firstRow);
+        $missingHeaders = array_diff($requiredHeaders, $headers);
+
+        if ($missingHeaders !== []) {
+            throw ValidationException::withMessages([
+                'file' => 'El archivo debe tener encabezados: nombre, telefono, monto, descuento.',
+            ]);
+        }
+
+        if ($rows->count() > 5000) {
+            throw ValidationException::withMessages([
+                'file' => 'El archivo no puede contener más de 5,000 filas.',
+            ]);
+        }
+
+        $records = [];
+        $seenPhones = [];
+        $errors = [];
+
+        foreach ($rows->values() as $index => $row) {
+            $rowNumber = $index + 2;
+            $phone = is_scalar($row['telefono'] ?? null) ? trim((string) $row['telefono']) : '';
+            $phone = preg_replace('/[\s().-]/', '', ltrim($phone, "'"));
+            if (preg_match('/^\d{8,15}$/', $phone)) {
+                $phone = '+'.$phone;
+            }
+
+            $attributes = [
+                'nombre' => is_scalar($row['nombre'] ?? null) ? trim((string) $row['nombre']) : null,
+                'telefono' => $phone,
+                'monto' => is_scalar($row['monto'] ?? null) && trim((string) $row['monto']) !== ''
+                    ? trim((string) $row['monto'])
+                    : null,
+                'descuento' => is_scalar($row['descuento'] ?? null) && trim((string) $row['descuento']) !== ''
+                    ? trim((string) $row['descuento'])
+                    : null,
+            ];
+            $validator = Validator::make($attributes, [
+                'nombre' => ['required', 'string', 'max:120'],
+                'telefono' => ['required', 'string', 'regex:/^\+[1-9]\d{7,14}$/'],
+                'monto' => ['nullable', 'string', 'max:255'],
+                'descuento' => ['nullable', 'string', 'regex:/^(?:100(?:\.0{1,2})?|(?:\d{1,2})(?:\.\d{1,2})?)%$/'],
+            ], [
+                'nombre.required' => 'El nombre es obligatorio.',
+                'telefono.regex' => 'El teléfono debe incluir el código de país, por ejemplo +5215512345678.',
+                'descuento.regex' => 'El descuento debe ser un porcentaje de 0% a 100%, por ejemplo 60%.',
+            ]);
+
+            if ($validator->fails()) {
+                $errors[] = 'Fila '.$rowNumber.': '.implode(' ', $validator->errors()->all());
+
+                continue;
+            }
+
+            $phone = $attributes['telefono'];
+            if (isset($seenPhones[$phone])) {
+                $errors[] = "Fila {$rowNumber}: el teléfono {$phone} está duplicado en el archivo.";
+
+                continue;
+            }
+            $seenPhones[$phone] = true;
+
+            $records[] = [
+                'name' => $attributes['nombre'],
+                'phone' => $phone,
+                'monto' => $attributes['monto'],
+                'descuento' => $attributes['descuento'],
+            ];
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages([
+                'file' => array_slice($errors, 0, 20),
+            ]);
+        }
+
+        $existingCount = WhatsAppContact::query()
+            ->whereIn('phone', array_column($records, 'phone'))
+            ->count();
+        $now = now();
+
+        try {
+            DB::transaction(function () use ($records, $now) {
+                foreach (array_chunk($records, 500) as $chunk) {
+                    $rows = array_map(fn (array $record) => [
+                        ...$record,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ], $chunk);
+
+                    WhatsAppContact::upsert(
+                        $rows,
+                        ['phone'],
+                        ['name', 'monto', 'descuento', 'updated_at']
+                    );
+                }
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+            throw ValidationException::withMessages([
+                'file' => 'No se pudo importar el archivo por un conflicto con la base de datos. No se aplicaron cambios.',
+            ]);
+        }
+
+        return redirect()->route('whatsapp.contacts.index')
+            ->with('success', count($records).' contactos procesados; '.$existingCount.' existentes actualizados. Los nuevos contactos quedan sin consentimiento y no pueden recibir mensajes hasta que se registre su autorización.');
+    }
+
+    public function template()
+    {
+        return Excel::download(new WhatsAppContactsTemplateExport, 'plantilla-contactos-whatsapp.xlsx', ExcelWriter::XLSX);
+    }
+
+    public function create()
+    {
+        return view('whatsapp.contacts.form', [
+            'contact' => new WhatsAppContact,
+            'formAction' => route('whatsapp.contacts.store'),
+            'formMethod' => 'POST',
+            'title' => 'Agregar contacto',
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $this->validateContact($request);
+        $isOptedIn = $request->boolean('is_opted_in');
+
+        WhatsAppContact::create([
+            'name' => $validated['name'] ?? null,
+            'phone' => $validated['phone'],
+            'monto' => $validated['monto'] ?? null,
+            'descuento' => $validated['descuento'] ?? null,
+            'is_opted_in' => $isOptedIn,
+            'opted_in_at' => $isOptedIn ? now() : null,
+            'consent_source' => $isOptedIn ? $validated['consent_source'] : null,
+            'sms_is_opted_in' => $request->boolean('sms_is_opted_in'),
+            'sms_opted_in_at' => $request->boolean('sms_is_opted_in') ? now() : null,
+            'sms_consent_source' => $request->boolean('sms_is_opted_in') ? $validated['sms_consent_source'] : null,
+        ]);
+
+        return redirect()->route('whatsapp.contacts.index')
+            ->with('success', 'Contacto agregado correctamente.');
+    }
+
+    public function edit(WhatsAppContact $contact)
+    {
+        return view('whatsapp.contacts.form', [
+            'contact' => $contact,
+            'formAction' => route('whatsapp.contacts.update', $contact),
+            'formMethod' => 'PUT',
+            'title' => 'Editar contacto',
+        ]);
+    }
+
+    public function update(Request $request, WhatsAppContact $contact)
+    {
+        $validated = $this->validateContact($request, $contact);
+        $isOptedIn = $request->boolean('is_opted_in');
+        $wasOptedIn = $contact->is_opted_in;
+        $isSmsOptedIn = $request->boolean('sms_is_opted_in');
+        $wasSmsOptedIn = $contact->sms_is_opted_in;
+
+        $contact->update([
+            'name' => $validated['name'] ?? null,
+            'phone' => $validated['phone'],
+            'monto' => $validated['monto'] ?? null,
+            'descuento' => $validated['descuento'] ?? null,
+            'is_opted_in' => $isOptedIn,
+            'opted_in_at' => $isOptedIn ? ($wasOptedIn ? $contact->opted_in_at : now()) : $contact->opted_in_at,
+            'opted_out_at' => $isOptedIn ? null : ($wasOptedIn ? now() : $contact->opted_out_at),
+            'consent_source' => $isOptedIn ? $validated['consent_source'] : $contact->consent_source,
+            'sms_is_opted_in' => $isSmsOptedIn,
+            'sms_opted_in_at' => $isSmsOptedIn ? ($wasSmsOptedIn ? $contact->sms_opted_in_at : now()) : $contact->sms_opted_in_at,
+            'sms_opted_out_at' => $isSmsOptedIn ? null : ($wasSmsOptedIn ? now() : $contact->sms_opted_out_at),
+            'sms_consent_source' => $isSmsOptedIn ? $validated['sms_consent_source'] : $contact->sms_consent_source,
+        ]);
+
+        return redirect()->route('whatsapp.contacts.index')
+            ->with('success', 'Contacto actualizado correctamente.');
+    }
+
+    public function destroy(WhatsAppContact $contact)
+    {
+        $contact->delete();
+
+        return redirect()->route('whatsapp.contacts.index')
+            ->with('success', 'Contacto eliminado. Los registros de mensajes se conservaron.');
+    }
+
+    private function validateContact(Request $request, ?WhatsAppContact $contact = null): array
+    {
+        return $request->validate([
+            'name' => ['nullable', 'string', 'max:120'],
+            'monto' => ['nullable', 'string', 'max:255'],
+            'descuento' => ['nullable', 'string', 'regex:/^(?:100(?:\.0{1,2})?|(?:\d{1,2})(?:\.\d{1,2})?)%$/'],
+            'phone' => [
+                'required',
+                'string',
+                'regex:/^\+[1-9]\d{7,14}$/',
+                Rule::unique('whatsapp_contacts', 'phone')->ignore($contact),
+            ],
+            'is_opted_in' => ['sometimes', 'boolean'],
+            'sms_is_opted_in' => ['sometimes', 'boolean'],
+            'consent_source' => [
+                Rule::requiredIf($request->boolean('is_opted_in')),
+                'nullable',
+                'string',
+                'max:255',
+            ],
+            'sms_consent_source' => [
+                Rule::requiredIf($request->boolean('sms_is_opted_in')),
+                'nullable',
+                'string',
+                'max:255',
+            ],
+        ], [
+            'phone.regex' => 'Usa el formato internacional E.164, por ejemplo +5215512345678.',
+            'descuento.regex' => 'El descuento debe ser un porcentaje de 0% a 100%, por ejemplo 60%.',
+            'consent_source.required' => 'Indica cómo se registró el consentimiento.',
+            'sms_consent_source.required' => 'Indica cómo se registró el consentimiento para SMS.',
+        ]);
+    }
+}
