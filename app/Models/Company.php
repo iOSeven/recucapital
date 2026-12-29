@@ -32,7 +32,7 @@ class Company extends Model
     public function modules(): BelongsToMany
     {
         return $this->belongsToMany(Module::class)
-            ->withPivot(['enabled', 'normal_users_can_manage'])
+            ->withPivot(['enabled', 'normal_users_can_manage', 'valid_until'])
             ->withTimestamps();
     }
 
@@ -41,6 +41,10 @@ class Company extends Model
         return $this->modules()
             ->where('slug', $slug)
             ->wherePivot('enabled', true)
+            ->where(function ($query) {
+                $query->whereNull('company_module.valid_until')
+                    ->orWhere('company_module.valid_until', '>=', today()->toDateString());
+            })
             ->exists();
     }
 
@@ -50,6 +54,10 @@ class Company extends Model
             ->where('slug', $slug)
             ->wherePivot('enabled', true)
             ->wherePivot('normal_users_can_manage', true)
+            ->where(function ($query) {
+                $query->whereNull('company_module.valid_until')
+                    ->orWhere('company_module.valid_until', '>=', today()->toDateString());
+            })
             ->exists();
     }
 }

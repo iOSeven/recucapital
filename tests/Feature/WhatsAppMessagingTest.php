@@ -41,7 +41,11 @@ class WhatsAppMessagingTest extends TestCase
             ->assertSee('nombre, telefono, monto, descuento')
             ->assertSee('Directorio de contactos')
             ->assertSee('data-crm-table', false);
-        $this->get(route('whatsapp.contacts.create'))->assertOk();
+        $this->get(route('whatsapp.contacts.create'))
+            ->assertOk()
+            ->assertSee('name="is_opted_in" value="1" checked', false)
+            ->assertSee('name="sms_is_opted_in" value="1" checked', false)
+            ->assertSee('value="Sucursal"', false);
         $this->get(route('whatsapp.messages.create'))
             ->assertOk()
             ->assertSee('whatsapp-contact-table')
@@ -213,7 +217,7 @@ class WhatsAppMessagingTest extends TestCase
         $this->assertNotNull(WhatsAppContact::first()->opted_in_at);
     }
 
-    public function test_excel_upload_creates_contacts_without_consent_and_updates_existing_metadata_only(): void
+    public function test_excel_upload_defaults_new_contacts_to_branch_consent_and_preserves_existing_preferences(): void
     {
         $lastMessageSentAt = now()->subDays(10);
         $existing = $this->makeContact([
@@ -224,11 +228,22 @@ class WhatsAppMessagingTest extends TestCase
             'is_opted_in' => true,
             'opted_in_at' => now()->subMonth(),
             'consent_source' => 'Formulario web',
+            'sms_is_opted_in' => false,
             'last_message_sent_at' => $lastMessageSentAt,
+        ]);
+        $optedOut = $this->makeContact([
+            'name' => 'Baja existente',
+            'phone' => '+5215512345677',
+            'is_opted_in' => false,
+            'opted_out_at' => now()->subDay(),
+            'consent_source' => 'Baja solicitada',
+            'sms_is_opted_in' => false,
+            'sms_opted_out_at' => now()->subDay(),
+            'sms_consent_source' => 'Baja solicitada',
         ]);
         $csv = UploadedFile::fake()->createWithContent(
             'contactos.csv',
-            "nombre,telefono,monto,descuento\nAna Pérez,+5215512345678,\"$2,500.50 MXN\",20%\nLuis López,+5215512345679,1800,15%\n"
+            "nombre,telefono,monto,descuento\nAna Pérez,+5215512345678,\"$2,500.50 MXN\",20%\nBaja existente,+5215512345677,200,10%\nLuis López,+5215512345679,1800,15%\n"
         );
 
         $this->actingAs($this->makeAdmin())
@@ -236,7 +251,7 @@ class WhatsAppMessagingTest extends TestCase
             ->assertRedirect(route('whatsapp.contacts.index'))
             ->assertSessionHas('success');
 
-        $this->assertDatabaseCount('whatsapp_contacts', 2);
+        $this->assertDatabaseCount('whatsapp_contacts', 3);
         $this->assertDatabaseHas('whatsapp_contacts', [
             'id' => $existing->id,
             'name' => 'Ana Pérez',
@@ -244,6 +259,7 @@ class WhatsAppMessagingTest extends TestCase
             'descuento' => '20%',
             'is_opted_in' => true,
             'consent_source' => 'Formulario web',
+            'sms_is_opted_in' => false,
         ]);
         $this->assertSame($lastMessageSentAt->timestamp, $existing->fresh()->last_message_sent_at->timestamp);
         $this->assertDatabaseHas('whatsapp_contacts', [
@@ -251,9 +267,16 @@ class WhatsAppMessagingTest extends TestCase
             'name' => 'Luis López',
             'monto' => '1800',
             'descuento' => '15%',
-            'is_opted_in' => false,
-            'opted_in_at' => null,
+            'is_opted_in' => true,
+            'consent_source' => 'Sucursal',
+            'sms_is_opted_in' => true,
+            'sms_consent_source' => 'Sucursal',
         ]);
+        $this->assertNotNull(WhatsAppContact::query()->where('phone', '+5215512345679')->value('opted_in_at'));
+        $this->assertNotNull(WhatsAppContact::query()->where('phone', '+5215512345679')->value('sms_opted_in_at'));
+        $this->assertSame($optedOut->opted_out_at->timestamp, $optedOut->fresh()->opted_out_at->timestamp);
+        $this->assertFalse($optedOut->fresh()->is_opted_in);
+        $this->assertFalse($optedOut->fresh()->sms_is_opted_in);
     }
 
     public function test_excel_upload_rejects_invalid_rows_without_partial_import(): void
@@ -302,7 +325,10 @@ class WhatsAppMessagingTest extends TestCase
             'phone' => '+5215512345678',
             'monto' => '1500.00',
             'descuento' => '60%',
-            'is_opted_in' => false,
+            'is_opted_in' => true,
+            'consent_source' => 'Sucursal',
+            'sms_is_opted_in' => true,
+            'sms_consent_source' => 'Sucursal',
         ]);
     }
 

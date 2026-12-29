@@ -121,22 +121,25 @@
 
                 <section class="whatsapp-consent-box">
                     <h3>Preferencias de comunicación</h3>
+                    <p class="form-text">Las altas nuevas parten como aceptadas para ambos canales con origen "Sucursal". Confirma que exista autorización para cada canal; desmarca una opción para registrar su baja.</p>
+                    <input type="hidden" name="is_opted_in" value="0">
                     <label class="whatsapp-check">
-                        <input type="checkbox" name="is_opted_in" value="1" @checked(old('is_opted_in', $editingContact?->is_opted_in && ! $editingContact?->opted_out_at))>
+                        <input type="checkbox" name="is_opted_in" value="1" @checked(old('is_opted_in', $editingContact ? ($editingContact->is_opted_in && ! $editingContact->opted_out_at) : true))>
                         <span>La persona aceptó recibir comunicaciones por WhatsApp. Desmárcalo para registrar una baja.</span>
                     </label>
                     <div>
                         <label for="contact-consent-source" class="form-label">Origen del consentimiento WhatsApp</label>
-                        <input id="contact-consent-source" name="consent_source" value="{{ old('consent_source', $editingContact?->consent_source) }}" class="form-control" maxlength="255" placeholder="Ej. formulario web, consentimiento en sucursal">
+                        <input id="contact-consent-source" name="consent_source" value="{{ old('consent_source', $editingContact?->consent_source ?? 'Sucursal') }}" class="form-control" maxlength="255" placeholder="Ej. formulario web, consentimiento en sucursal">
                         @error('consent_source') <div class="whatsapp-error">{{ $message }}</div> @enderror
                     </div>
+                    <input type="hidden" name="sms_is_opted_in" value="0">
                     <label class="whatsapp-check">
-                        <input type="checkbox" name="sms_is_opted_in" value="1" @checked(old('sms_is_opted_in', $editingContact?->sms_is_opted_in && ! $editingContact?->sms_opted_out_at))>
+                        <input type="checkbox" name="sms_is_opted_in" value="1" @checked(old('sms_is_opted_in', $editingContact ? ($editingContact->sms_is_opted_in && ! $editingContact->sms_opted_out_at) : true))>
                         <span>La persona aceptó recibir comunicaciones por SMS.</span>
                     </label>
                     <div>
                         <label for="contact-sms-consent-source" class="form-label">Origen del consentimiento SMS</label>
-                        <input id="contact-sms-consent-source" name="sms_consent_source" value="{{ old('sms_consent_source', $editingContact?->sms_consent_source) }}" class="form-control" maxlength="255" placeholder="Ej. formulario web, consentimiento en sucursal">
+                        <input id="contact-sms-consent-source" name="sms_consent_source" value="{{ old('sms_consent_source', $editingContact?->sms_consent_source ?? 'Sucursal') }}" class="form-control" maxlength="255" placeholder="Ej. formulario web, consentimiento en sucursal">
                         @error('sms_consent_source') <div class="whatsapp-error">{{ $message }}</div> @enderror
                     </div>
                 </section>
@@ -152,7 +155,7 @@
             <div class="crm-section-heading">
                 <div>
                     <h2>Importar contactos</h2>
-                    <p>Sube hasta 5,000 filas desde Excel o CSV. Los nuevos registros no reciben consentimiento automáticamente.</p>
+                    <p>Sube hasta 5,000 filas desde Excel o CSV. Los nuevos contactos se marcarán como aceptados para WhatsApp y SMS con origen "Sucursal"; úsalo solo cuando exista autorización para ambos canales. Las bajas existentes se conservan.</p>
                 </div>
                 <a href="{{ route('whatsapp.contacts.template') }}" class="lb-btn lb-btn-outline"><i class="bi bi-download"></i> Descargar plantilla</a>
             </div>

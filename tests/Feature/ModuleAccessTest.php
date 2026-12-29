@@ -8,6 +8,7 @@ use App\Models\OutboundMessage;
 use App\Models\User;
 use App\Models\WhatsAppContact;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
 
@@ -193,6 +194,67 @@ class ModuleAccessTest extends TestCase
         $this->actingAs($user)
             ->get(route('admin.modules.index'))
             ->assertForbidden();
+    }
+
+    public function test_module_expiration_is_inclusive_and_only_restricts_normal_users(): void
+    {
+        $company = $this->makeCompany();
+        $secondCompany = $this->makeCompany();
+        $user = $this->makeUserForCompanies([$company, $secondCompany], ['whatsapp']);
+        $module = Module::query()->where('slug', 'whatsapp')->firstOrFail();
+
+        $this->actingAs($this->makeAdmin())
+            ->put(route('admin.modules.update', $company), [
+                'modules' => [
+                    'whatsapp' => [
+                        'enabled' => '1',
+                        'valid_until' => '2026-12-31',
+                    ],
+                ],
+            ])
+            ->assertRedirect(route('admin.modules.index', ['company_id' => $company->id]));
+        $this->put(route('admin.modules.update', $secondCompany), [
+            'modules' => [
+                'whatsapp' => [
+                    'enabled' => '1',
+                    'valid_until' => '2027-01-05',
+                ],
+            ],
+        ])->assertRedirect(route('admin.modules.index', ['company_id' => $secondCompany->id]));
+
+        $this->assertDatabaseHas('company_module', [
+            'company_id' => $company->id,
+            'module_id' => $module->id,
+            'enabled' => true,
+            'valid_until' => '2026-12-31',
+        ]);
+        $this->assertDatabaseHas('company_module', [
+            'company_id' => $secondCompany->id,
+            'module_id' => $module->id,
+            'enabled' => true,
+            'valid_until' => '2027-01-05',
+        ]);
+        $this->get(route('admin.modules.index', ['company_id' => $company->id]))
+            ->assertOk()
+            ->assertSee('module-valid-until-'.$module->id, false);
+
+        $this->travelTo(Carbon::parse('2026-12-31 23:59:00'));
+        $this->actingAs($user)
+            ->get(route('whatsapp.messages.create', ['company_id' => $company->id]))
+            ->assertOk();
+
+        $this->travelTo(Carbon::parse('2027-01-01 00:00:00'));
+        $this->get(route('whatsapp.messages.create', ['company_id' => $company->id]))
+            ->assertForbidden();
+        $this->get(route('whatsapp.messages.create', ['company_id' => $secondCompany->id]))
+            ->assertOk();
+
+        $this->travelTo(Carbon::parse('2027-01-06 00:00:00'));
+        $this->get(route('whatsapp.messages.create', ['company_id' => $secondCompany->id]))
+            ->assertForbidden();
+        $this->actingAs($this->makeAdmin())
+            ->get(route('whatsapp.messages.create', ['company_id' => $secondCompany->id]))
+            ->assertOk();
     }
 
     public function test_admin_promotion_command_requires_an_existing_account(): void

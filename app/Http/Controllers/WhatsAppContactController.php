@@ -270,6 +270,15 @@ class WhatsAppContactController extends Controller
             ->whereIn('phone', array_column($records, 'phone'))
             ->count();
         $now = now();
+        $records = array_map(fn (array $record) => [
+            ...$record,
+            'is_opted_in' => true,
+            'opted_in_at' => $now,
+            'consent_source' => 'Sucursal',
+            'sms_is_opted_in' => true,
+            'sms_opted_in_at' => $now,
+            'sms_consent_source' => 'Sucursal',
+        ], $records);
 
         try {
             DB::transaction(function () use ($records, $now) {
@@ -295,7 +304,7 @@ class WhatsAppContactController extends Controller
         }
 
         return redirect()->route('whatsapp.contacts.index')
-            ->with('success', count($records).' contactos procesados para la empresa seleccionada; '.$existingCount.' existentes actualizados. Los nuevos contactos quedan sin consentimiento y no pueden recibir mensajes hasta que se registre su autorización.');
+            ->with('success', count($records).' contactos procesados para la empresa seleccionada; '.$existingCount.' existentes actualizados. Los nuevos contactos se marcaron como aceptados para WhatsApp y SMS con origen "Sucursal". Los registros existentes conservaron sus consentimientos y bajas.');
     }
 
     public function template()
@@ -308,7 +317,12 @@ class WhatsAppContactController extends Controller
         $request = request();
 
         return view('whatsapp.contacts.form', [
-            'contact' => new WhatsAppContact,
+            'contact' => new WhatsAppContact([
+                'is_opted_in' => true,
+                'consent_source' => 'Sucursal',
+                'sms_is_opted_in' => true,
+                'sms_consent_source' => 'Sucursal',
+            ]),
             'formAction' => route('whatsapp.contacts.store'),
             'formMethod' => 'POST',
             'title' => 'Agregar contacto',

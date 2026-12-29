@@ -56,6 +56,8 @@
             </div>
 
             <div class="whatsapp-consent-box">
+                <p class="form-text">Las altas nuevas parten como aceptadas para ambos canales con origen "Sucursal". Confirma que exista autorización para cada canal; desmarca una opción para registrar su baja.</p>
+                <input type="hidden" name="is_opted_in" value="0">
                 <label class="whatsapp-check">
                     <input type="checkbox" name="is_opted_in" value="1" @checked(old('is_opted_in', $contact->is_opted_in))>
                     <span>Esta persona aceptó recibir comunicaciones por WhatsApp. Desmárcalo para registrar una baja y excluirla de futuros envíos.</span>
@@ -65,6 +67,7 @@
                     <input id="consent_source" name="consent_source" value="{{ old('consent_source', $contact->is_opted_in ? $contact->consent_source : '') }}" class="form-control" maxlength="255" placeholder="Ej. formulario web, consentimiento en sucursal">
                     @error('consent_source') <div class="whatsapp-error">{{ $message }}</div> @enderror
                 </div>
+                <input type="hidden" name="sms_is_opted_in" value="0">
                 <label class="whatsapp-check">
                     <input type="checkbox" name="sms_is_opted_in" value="1" @checked(old('sms_is_opted_in', $contact->sms_is_opted_in))>
                     <span>Esta persona aceptó recibir comunicaciones por SMS.</span>

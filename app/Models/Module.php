@@ -16,7 +16,7 @@ class Module extends Model
     public function companies(): BelongsToMany
     {
         return $this->belongsToMany(Company::class)
-            ->withPivot(['enabled', 'normal_users_can_manage'])
+            ->withPivot(['enabled', 'normal_users_can_manage', 'valid_until'])
             ->withTimestamps();
     }
 }

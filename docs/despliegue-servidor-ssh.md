@@ -51,6 +51,12 @@ git branch --show-current
 
 Si hay cambios locales en archivos versionados, inspecciónalos antes de continuar. No uses `git reset --hard`, `git checkout` ni restaures `composer.lock` a ciegas. Conserva el `.env` de producción.
 
+Antes de iniciar la actualización, activa el modo mantenimiento para evitar que los usuarios operen mientras se publica el cambio:
+
+```bash
+php artisan down
+```
+
 Actualiza desde la rama publicada:
 
 ```bash
@@ -115,17 +121,25 @@ php artisan users:make-admin pruebas@pruebas.com
 
 El comando requiere que la cuenta ya exista y no cambia su contraseña. Ejecútalo contra la misma base de datos utilizada por el portal.
 
-## 7. Limpiar cachés y verificar
+## 7. Actualizar cachés, reiniciar colas y reabrir el sitio
+
+Después de aplicar los cambios y las migraciones, limpia las cachés anteriores y genera las cachés de producción:
 
 ```bash
 php artisan optimize:clear
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
 ```
 
-Si el servidor mantiene trabajadores de cola activos, reinícialos para que carguen el código nuevo:
+Reinicia los trabajadores de cola para que carguen el código nuevo y, cuando los pasos anteriores terminen correctamente, desactiva el modo mantenimiento:
 
 ```bash
 php artisan queue:restart
+php artisan up
 ```
+
+Si algún paso falla, corrige o revierte el problema antes de ejecutar `php artisan up`; así evitas reabrir una versión incompleta.
 
 Después, inicia sesión en el portal y verifica:
 

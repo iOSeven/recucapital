@@ -6,7 +6,7 @@
         <div>
             <span class="dashboard-badge">Administración</span>
             <h1>Módulos y permisos</h1>
-            <p>Activa las funcionalidades contratadas para cada empresa y controla si sus usuarios pueden administrar catálogos.</p>
+            <p>Activa las funcionalidades contratadas para cada empresa, define su vigencia y controla si sus usuarios pueden administrar catálogos.</p>
         </div>
         <a href="{{ route('admin.users.index') }}" class="lb-btn lb-btn-outline">Usuarios y empresas</a>
     </div>
@@ -59,7 +59,17 @@
                             <input type="checkbox" name="modules[{{ $module->slug }}][normal_users_can_manage]" value="1" @checked($access?->pivot?->normal_users_can_manage) @disabled(!$access?->pivot?->enabled)>
                             <span>Permitir a usuarios normales usar el CRUD del módulo</span>
                         </label>
-                        <small>Los administradores conservan acceso aunque el módulo esté desactivado.</small>
+                        <div>
+                            <label for="module-valid-until-{{ $module->id }}" class="form-label">Vigente hasta</label>
+                            <input
+                                id="module-valid-until-{{ $module->id }}"
+                                type="date"
+                                name="modules[{{ $module->slug }}][valid_until]"
+                                value="{{ $access?->pivot?->valid_until }}"
+                                class="form-control"
+                            >
+                            <small>La fecha es inclusiva. Vacío significa sin vencimiento; los administradores conservan acceso aunque venza.</small>
+                        </div>
                     </article>
                 @endforeach
             </section>

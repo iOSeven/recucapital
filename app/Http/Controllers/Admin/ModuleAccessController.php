@@ -31,6 +31,7 @@ class ModuleAccessController extends Controller
             'modules' => ['nullable', 'array'],
             'modules.*.enabled' => ['nullable', 'boolean'],
             'modules.*.normal_users_can_manage' => ['nullable', 'boolean'],
+            'modules.*.valid_until' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
         $accesses = [];
@@ -40,6 +41,7 @@ class ModuleAccessController extends Controller
             $accesses[$module->id] = [
                 'enabled' => $enabled,
                 'normal_users_can_manage' => $enabled && (bool) ($settings['normal_users_can_manage'] ?? false),
+                'valid_until' => $settings['valid_until'] ?? null,
             ];
         }
 
