@@ -8,7 +8,7 @@ use RuntimeException;
 
 class WhatsAppCloudApi
 {
-    public function sendTemplate(string $recipient, ?string $templateName, ?string $languageCode): Response
+    public function sendTemplate(string $recipient, string $templateName, string $languageCode, array $components = []): Response
     {
         $config = config('services.whatsapp');
 
@@ -28,6 +28,7 @@ class WhatsAppCloudApi
                 "https://graph.facebook.com/{$config['graph_api_version']}/{$config['phone_number_id']}/messages",
                 [
                     'messaging_product' => 'whatsapp',
+                    'recipient_type' => 'individual',
                     'to' => $recipient,
                     'type' => 'template',
                     'template' => [
@@ -35,6 +36,7 @@ class WhatsAppCloudApi
                         'language' => [
                             'code' => $languageCode,
                         ],
+                        ...($components === [] ? [] : ['components' => $components]),
                     ],
                 ]
             );

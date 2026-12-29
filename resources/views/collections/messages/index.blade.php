@@ -6,7 +6,7 @@
         <div>
             <span class="dashboard-badge">Cobranza inteligente</span>
             <h1>Administración de mensajes</h1>
-            <p>Administra mensajes SMS de cobranza. WhatsApp envía la plantilla aprobada en Meta: {{ $whatsAppTemplateName }} ({{ $whatsAppTemplateLanguage }}).</p>
+            <p>Administra mensajes SMS de cobranza. Las plantillas WhatsApp se registran aparte en <a href="{{ route('whatsapp.templates.index') }}">Plantillas Meta</a>.</p>
         </div>
         <div class="dashboard-actions">
             <a class="lb-btn lb-btn-outline" href="{{ route('collections.sms.create') }}">Enviar SMS</a>
@@ -73,7 +73,7 @@
                     </div>
                 </form>
                 @else
-                    <p>Este texto guardado no se envía. WhatsApp usa la plantilla aprobada {{ $whatsAppTemplateName }} ({{ $whatsAppTemplateLanguage }}), administrada en Meta.</p>
+                    <p>Este texto guardado no se envía. Registra las plantillas aprobadas en <a href="{{ route('whatsapp.templates.index') }}">Plantillas Meta</a>.</p>
                 @endif
                 <div class="dashboard-actions">
                         <form method="POST" action="{{ route('collections.messages.destroy', $message) }}" onsubmit="return confirm('¿Eliminar este mensaje guardado?')">

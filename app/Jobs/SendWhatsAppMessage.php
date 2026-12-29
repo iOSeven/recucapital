@@ -53,6 +53,7 @@ class SendWhatsAppMessage implements ShouldQueue
             $message->recipient,
             $message->template_name,
             $message->template_language,
+            $message->template_components ?? [],
         );
 
         if ($response->tooManyRequests() || $response->serverError()) {

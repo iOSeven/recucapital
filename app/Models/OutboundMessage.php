@@ -17,10 +17,18 @@ class OutboundMessage extends Model
         'channel',
         'template_name',
         'template_language',
+        'template_components',
         'status',
         'provider_message_id',
         'error',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'template_components' => 'array',
+        ];
+    }
 
     public function contact(): BelongsTo
     {

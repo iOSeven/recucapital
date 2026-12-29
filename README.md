@@ -100,12 +100,10 @@ Consulta la [guía oficial de inicio de Cloud API](https://developers.facebook.c
    WHATSAPP_ACCESS_TOKEN=token_privado_de_meta
    WHATSAPP_PHONE_NUMBER_ID=id_del_numero
    WHATSAPP_GRAPH_API_VERSION=v25.0
-   WHATSAPP_TEMPLATE_NAME=jaspers_market_plain_text_v1
-   WHATSAPP_TEMPLATE_LANGUAGE=en_US
    WHATSAPP_REPEAT_COOLDOWN_DAYS=7
    ```
 
-   Configura el token nuevo solo en el `.env` local y no lo publiques. La plantilla debe estar aprobada en Meta con el nombre e idioma configurados. Esta integración envía el contenido aprobado de la plantilla, sin texto libre ni parámetros.
+   Configura el token solo en el `.env` local y no lo publiques. Los nombres e idiomas de plantillas se registran desde el panel.
 4. Limpia la configuración en caché y reinicia el trabajador para que Laravel lea los nuevos valores:
 
    ```bash
@@ -120,11 +118,12 @@ La configuración `WHATSAPP_REPEAT_COOLDOWN_DAYS` debe ser un entero positivo. D
 
 ## Reglas y limitaciones de mensajería
 
-- El envío de WhatsApp usa la plantilla aprobada en Meta que se configura con `WHATSAPP_TEMPLATE_NAME` y `WHATSAPP_TEMPLATE_LANGUAGE`. El texto es estático y se administra en Meta; este proyecto no envía texto libre ni parámetros de plantilla por WhatsApp.
+- El envío de WhatsApp usa plantillas Utility aprobadas que se registran en **Plantillas Meta**. El portal no crea, aprueba ni sincroniza plantillas con Meta: confirma allí que el nombre, idioma, categoría y estado sean correctos antes de habilitarlas.
+- El CRUD admite cuerpos sin variables, variables nombradas o posicionales, y botones URL estáticos. Las variables solo pueden tomar el nombre, el teléfono o un valor constante; no se ofrecen `monto` ni `descuento` para WhatsApp. Los botones URL dinámicos y encabezados multimedia no están incluidos.
 - WhatsApp se mantiene para avisos informativos, no para saldos vencidos, descuentos de liquidación ni cobranza. El panel exige consentimiento vigente y confirmación antes de poner contactos en cola.
 - El estado **Aceptado por API** significa que Meta aceptó la solicitud; no confirma que el mensaje se haya entregado o leído.
 - En **Gestionar contactos** puedes descargar una plantilla Excel y subir archivos `.xlsx`, `.xls` o `.csv` de hasta 10 MB y 5,000 filas. Los encabezados requeridos son `nombre`, `telefono`, `monto` y `descuento`; todas las celdas deben tratarse como texto. El descuento debe incluir el signo de porcentaje y estar entre `0%` y `100%` (por ejemplo, `60%`); el teléfono debe incluir el código de país (E.164). Si el CSV elimina el `+`, conserva los dígitos internacionales para que el sistema lo restaure.
-- En **Cobranza inteligente → Administración de mensajes** crea y selecciona mensajes guardados de SMS. Las plantillas de WhatsApp se crean y aprueban en Meta; los textos WhatsApp guardados anteriormente en el portal son solo históricos y no se envían.
+- En **Cobranza inteligente → Administración de mensajes** crea y selecciona mensajes guardados de SMS. Las plantillas de WhatsApp se administran en la opción **Plantillas Meta**; los textos WhatsApp guardados anteriormente en el portal son solo históricos y no se envían.
 - Para SMS, `monto` debe ser un decimal de texto sin símbolos ni separadores (por ejemplo `3379.37`) y `descuento` un porcentaje como `15%`. La liquidación se calcula en centavos como `saldo - saldo × porcentaje`; las etiquetas son editables desde Administración de mensajes. Los contactos nuevos requieren consentimiento SMS expreso separado del consentimiento WhatsApp. El botón de restablecimiento SMS solo afecta el periodo de espera SMS; no modifica el estado de WhatsApp ni elimina el historial.
 - Para habilitar Twilio, configura en `.env` `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` y uno de `TWILIO_FROM` o `TWILIO_MESSAGING_SERVICE_SID`. Opcionalmente, define `SMS_REPEAT_COOLDOWN_DAYS` (7 por defecto) y `TWILIO_STATUS_CALLBACK_URL` con la URL pública HTTPS del endpoint `/webhooks/twilio/status`. Reinicia los workers tras modificar `.env`.
 - En la consola Twilio, configura el webhook de mensajes entrantes del número o Messaging Service a `https://TU-DOMINIO/webhooks/twilio/inbound` con método POST. Los webhooks se validan mediante la firma de Twilio; para pruebas locales, expón temporalmente el servidor mediante un túnel HTTPS y configura la URL pública exacta. Sin webhook público, los SMS se pueden enviar pero no se procesarán respuestas STOP ni se recibirán estados de entrega.

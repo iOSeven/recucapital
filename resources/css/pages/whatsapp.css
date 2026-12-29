@@ -59,6 +59,40 @@
     margin: 0;
 }
 
+.whatsapp-template-card {
+    display: grid;
+    gap: 18px;
+    margin: 16px 0;
+}
+
+.whatsapp-template-parameters {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid rgba(124, 10, 42, .12);
+    border-radius: 12px;
+    background: #fffafb;
+}
+
+.whatsapp-template-parameter {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    align-items: end;
+    gap: 12px;
+}
+
+.whatsapp-template-button-fields {
+    display: grid;
+    gap: 12px;
+}
+
+[data-parameters-section][hidden],
+[data-url-fields][hidden],
+[data-param-name-wrap][hidden],
+[data-param-value-wrap][hidden] {
+    display: none;
+}
+
 .whatsapp-selection-toolbar strong {
     color: #7c0a2a;
 }
@@ -268,5 +302,9 @@
 
     .whatsapp-reset-toolbar .lb-btn {
         width: 100%;
+    }
+
+    .whatsapp-template-parameter {
+        grid-template-columns: 1fr;
     }
 }

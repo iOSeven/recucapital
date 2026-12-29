@@ -39,8 +39,6 @@ return [
         'access_token' => env('WHATSAPP_ACCESS_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
         'graph_api_version' => env('WHATSAPP_GRAPH_API_VERSION', 'v25.0'),
-        'template_name' => env('WHATSAPP_TEMPLATE_NAME', 'jaspers_market_plain_text_v1'),
-        'template_language' => env('WHATSAPP_TEMPLATE_LANGUAGE', 'en_US'),
         'repeat_cooldown_days' => (int) env('WHATSAPP_REPEAT_COOLDOWN_DAYS', 7),
     ],
 

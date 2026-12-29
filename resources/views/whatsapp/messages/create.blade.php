@@ -15,7 +15,7 @@
         <div>
             <span class="dashboard-badge">WhatsApp Cloud API</span>
             <h1>Envío de mensajes</h1>
-            <p>Selecciona contactos con consentimiento vigente y envía la plantilla aprobada en Meta.</p>
+            <p>Selecciona una plantilla Utility aprobada en Meta y contactos con consentimiento vigente.</p>
         </div>
         <a href="{{ route('whatsapp.contacts.index') }}" class="lb-btn lb-btn-outline">
             <i class="bi bi-people"></i> Gestionar contactos
@@ -49,8 +49,32 @@
             </form>
         </div>
 
+        @if($approvedTemplates->isEmpty())
+            <div class="whatsapp-notice whatsapp-notice-warning">
+                No hay plantillas Utility aprobadas registradas. <a href="{{ route('whatsapp.templates.index') }}">Administra las plantillas Meta</a> para habilitar el envío.
+            </div>
+        @endif
+
         <form method="POST" action="{{ route('whatsapp.messages.store') }}" class="whatsapp-form" id="whatsapp-message-form">
             @csrf
+            <div>
+                <label for="template_id" class="form-label">Plantilla aprobada en Meta</label>
+                <select id="template_id" name="template_id" class="form-select" required @disabled($approvedTemplates->isEmpty())>
+                    <option value="">Selecciona una plantilla</option>
+                    @foreach($approvedTemplates as $template)
+                        <option
+                            value="{{ $template->id }}"
+                            data-preview="{{ $template->body_preview }}"
+                            data-button-label="{{ $template->url_button_label }}"
+                            data-button-url="{{ $template->url_button_url }}"
+                            @selected(old('template_id') == $template->id)
+                        >{{ $template->name }} · {{ $template->language }}</option>
+                    @endforeach
+                </select>
+                <div id="whatsapp-template-preview" class="whatsapp-notice" aria-live="polite">Elige una plantilla para revisar su texto y variables.</div>
+                <small class="form-text">Las variables se completan con el nombre o teléfono del contacto, o con valores constantes. No se usan monto ni descuento.</small>
+                @error('template_id') <div class="whatsapp-error">{{ $message }}</div> @enderror
+            </div>
             <div class="whatsapp-contact-filter">
                 <label for="contact-status-filter" class="form-label">Filtrar contactos</label>
                 <select id="contact-status-filter" class="form-select">
@@ -78,8 +102,6 @@
                             <th><span class="visually-hidden">Seleccionar</span></th>
                             <th>Nombre</th>
                             <th>Teléfono</th>
-                            <th>Monto</th>
-                            <th>Descuento</th>
                             <th>Último mensaje aceptado</th>
                             <th>Estado</th>
                         </tr>
@@ -91,10 +113,6 @@
             @error('contact_ids') <div class="whatsapp-error">{{ $message }}</div> @enderror
             @error('contact_ids.*') <div class="whatsapp-error">{{ $message }}</div> @enderror
 
-            <div class="whatsapp-notice">
-                Plantilla Meta: <strong>{{ $templateName }}</strong> ({{ $templateLanguage }}). Meta enviará el texto aprobado de esta plantilla; no se envía texto libre ni parámetros desde el portal.
-            </div>
-
             <label class="whatsapp-check whatsapp-confirmation">
                 <input type="checkbox" name="consent_confirmation" value="1" @checked(old('consent_confirmation')) required>
                 <span>Confirmo que todas las personas seleccionadas aceptaron recibir mensajes y que la plantilla aprobada está destinada a avisos informativos.</span>
@@ -102,10 +120,10 @@
             @error('consent_confirmation') <div class="whatsapp-error">{{ $message }}</div> @enderror
 
             <div class="whatsapp-notice">
-                Este canal es para avisos informativos permitidos, no para saldos vencidos, descuentos de liquidación ni cobranza. Para cambiar el contenido debes editar y aprobar una plantilla en Meta, y actualizar su nombre o idioma en la configuración del proyecto.
+                Este canal es para avisos informativos permitidos, no para saldos vencidos, descuentos de liquidación ni cobranza. Para cambiar el contenido debes editar y aprobar una plantilla en Meta y actualizar su registro en Plantillas Meta.
             </div>
 
-            <button type="submit" class="lb-btn lb-btn-primary" @disabled(!$isConfigured)>
+            <button type="submit" class="lb-btn lb-btn-primary" @disabled(!$isConfigured || $approvedTemplates->isEmpty())>
                 <i class="bi bi-send"></i> Agregar a la cola
             </button>
         </form>
@@ -152,6 +170,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const form = document.getElementById('whatsapp-message-form');
     const selectedList = document.getElementById('selected-contacts');
     const selectedCount = document.getElementById('selected-count');
+    const templateSelect = document.getElementById('template_id');
+    const templatePreview = document.getElementById('whatsapp-template-preview');
     const selected = new Map();
     const tableElement = $('#whatsapp-contact-table');
     const statusFilter = document.getElementById('contact-status-filter');
@@ -161,7 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
         serverSide: true,
         pageLength: 100,
         lengthMenu: [[25, 50, 100], [25, 50, 100]],
-        order: [[5, 'desc']],
+        order: [[3, 'desc']],
         ajax: {
             url: @json(route('whatsapp.contacts.table')),
             data: (data) => {
@@ -182,8 +202,6 @@ document.addEventListener('DOMContentLoaded', () => {
             },
             { data: 'name', render: (value, type) => safeText.display(value || '—', type) },
             { data: 'phone', render: safeText },
-            { data: 'monto', render: (value, type) => safeText.display(value ?? '—', type) },
-            { data: 'descuento', render: (value, type) => safeText.display(value ?? '—', type) },
             { data: 'last_message_sent_at', render: (value, type) => safeText.display(value || 'Nunca', type) },
             { data: 'status', render: safeText },
         ],
@@ -243,6 +261,21 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     statusFilter.addEventListener('change', () => table.ajax.reload());
+
+    const updateTemplatePreview = () => {
+        const option = templateSelect.selectedOptions[0];
+        if (!option?.value) {
+            templatePreview.textContent = 'Elige una plantilla para revisar su texto y variables.';
+            return;
+        }
+
+        const buttonDetails = option.dataset.buttonLabel
+            ? `\n\nBotón fijo: ${option.dataset.buttonLabel} · ${option.dataset.buttonUrl}`
+            : '';
+        templatePreview.textContent = `${option.dataset.preview || ''}${buttonDetails}`;
+    };
+    templateSelect.addEventListener('change', updateTemplatePreview);
+    updateTemplatePreview();
 
     document.getElementById('select-eligible-page').addEventListener('click', () => {
         table.rows({ page: 'current' }).every(function () {

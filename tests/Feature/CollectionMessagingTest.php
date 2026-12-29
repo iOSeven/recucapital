@@ -23,7 +23,7 @@ class CollectionMessagingTest extends TestCase
             ->get(route('collections.messages.index'))
             ->assertOk()
             ->assertSee('Administración de mensajes')
-            ->assertSee('WhatsApp envía la plantilla aprobada en Meta');
+            ->assertSee('Las plantillas WhatsApp se registran aparte en');
 
         $this->get(route('collections.sms.create'))
             ->assertOk()
@@ -210,8 +210,6 @@ class CollectionMessagingTest extends TestCase
             'services.whatsapp.access_token' => 'test-token',
             'services.whatsapp.phone_number_id' => '123456',
             'services.whatsapp.graph_api_version' => 'v25.0',
-            'services.whatsapp.template_name' => 'jaspers_market_plain_text_v1',
-            'services.whatsapp.template_language' => 'en_US',
         ]);
         $contact = WhatsAppContact::create([
             'phone' => '+523337833328',

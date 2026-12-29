@@ -15,8 +15,6 @@ class SavedMessageController extends Controller
         return view('collections.messages.index', [
             'messages' => SavedMessage::query()->orderBy('channel')->orderBy('name')->get(),
             'settings' => CollectionMessageSetting::query()->firstOrFail(),
-            'whatsAppTemplateName' => config('services.whatsapp.template_name'),
-            'whatsAppTemplateLanguage' => config('services.whatsapp.template_language'),
         ]);
     }
 

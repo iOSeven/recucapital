@@ -25,6 +25,9 @@
                 <a href="{{ route('whatsapp.messages.create') }}" class="nav-item {{ request()->routeIs('whatsapp.messages.*') ? 'active' : '' }}">
                     <i class="bi bi-whatsapp"></i> WhatsApp informativo
                 </a>
+                <a href="{{ route('whatsapp.templates.index') }}" class="nav-item {{ request()->routeIs('whatsapp.templates.*') ? 'active' : '' }}">
+                    <i class="bi bi-card-list"></i> Plantillas Meta
+                </a>
                 <a href="{{ route('collections.messages.index') }}" class="nav-item {{ request()->routeIs('collections.messages.*') ? 'active' : '' }}">
                     <i class="bi bi-card-text"></i> Administración de mensajes
                 </a>

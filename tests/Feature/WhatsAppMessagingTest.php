@@ -7,6 +7,7 @@ use App\Jobs\SendWhatsAppMessage;
 use App\Models\User;
 use App\Models\WhatsAppContact;
 use App\Models\WhatsAppMessage;
+use App\Models\WhatsAppTemplate;
 use App\Services\Integrations\WhatsAppCloudApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -34,9 +35,94 @@ class WhatsAppMessagingTest extends TestCase
             ->assertSee('whatsapp-contact-table')
             ->assertSee('select-eligible-page')
             ->assertSee('contact-status-filter')
-            ->assertSee('jaspers_market_plain_text_v1')
-            ->assertSee('en_US')
-            ->assertSee('no se envía texto libre ni parámetros');
+            ->assertSee('template_id')
+            ->assertSee('Plantilla aprobada en Meta')
+            ->assertDontSee('name="body"');
+        $this->get(route('whatsapp.templates.index'))
+            ->assertOk()
+            ->assertSee('Registrar plantilla')
+            ->assertSee('UTILITY (fija)');
+    }
+
+    public function test_template_registry_saves_approved_named_parameters_and_static_url_button(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->post(route('whatsapp.templates.store'), [
+                'name' => 'account_notice',
+                'language' => 'es_MX',
+                'status' => 'APPROVED',
+                'body_preview' => 'Hola {{nombre}}, revisa tu aviso.',
+                'parameter_format' => 'named',
+                'parameters' => [
+                    ['name' => 'nombre', 'source' => 'contact_name'],
+                ],
+                'has_url_button' => '1',
+                'button_label' => 'Ver aviso',
+                'button_url' => 'https://example.com/aviso',
+            ])
+            ->assertRedirect(route('whatsapp.templates.index'));
+
+        $this->assertDatabaseHas('whatsapp_templates', [
+            'name' => 'account_notice',
+            'language' => 'es_MX',
+            'category' => 'UTILITY',
+            'status' => 'APPROVED',
+            'parameter_format' => 'named',
+            'url_button_label' => 'Ver aviso',
+            'url_button_url' => 'https://example.com/aviso',
+        ]);
+        $this->assertSame(
+            [['name' => 'nombre', 'source' => 'contact_name', 'value' => null]],
+            WhatsAppTemplate::query()->firstOrFail()->parameters
+        );
+    }
+
+    public function test_template_registry_can_update_and_delete_entries(): void
+    {
+        $template = $this->approvedTemplate();
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->put(route('whatsapp.templates.update', $template), [
+                'name' => 'updated_notice',
+                'language' => 'es_MX',
+                'status' => 'PENDING',
+                'body_preview' => 'Nuevo aviso.',
+                'parameter_format' => 'none',
+            ])
+            ->assertRedirect(route('whatsapp.templates.index'));
+
+        $this->assertDatabaseHas('whatsapp_templates', [
+            'id' => $template->id,
+            'name' => 'updated_notice',
+            'status' => 'PENDING',
+            'body_preview' => 'Nuevo aviso.',
+        ]);
+
+        $this->delete(route('whatsapp.templates.destroy', $template->fresh()))
+            ->assertRedirect(route('whatsapp.templates.index'));
+
+        $this->assertDatabaseMissing('whatsapp_templates', ['id' => $template->id]);
+    }
+
+    public function test_template_registry_rejects_mismatched_variables_and_unavailable_contact_fields(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->from(route('whatsapp.templates.index'))
+            ->post(route('whatsapp.templates.store'), [
+                'name' => 'account_notice',
+                'language' => 'es_MX',
+                'status' => 'APPROVED',
+                'body_preview' => 'Hola {{nombre}}.',
+                'parameter_format' => 'named',
+                'parameters' => [
+                    ['name' => 'nombre', 'source' => 'monto'],
+                ],
+            ])
+            ->assertRedirect(route('whatsapp.templates.index'))
+            ->assertSessionHasErrors(['parameters.0.source']);
+
+        $this->assertDatabaseCount('whatsapp_templates', 0);
     }
 
     public function test_contact_can_be_created_with_recorded_consent(): void
@@ -204,8 +290,16 @@ class WhatsAppMessagingTest extends TestCase
     {
         Queue::fake();
         $this->configureWhatsApp();
+        $template = $this->approvedTemplate([
+            'body_preview' => 'Hola {{nombre}}, revisa tu aviso.',
+            'parameter_format' => 'named',
+            'parameters' => [
+                ['name' => 'nombre', 'source' => 'contact_name', 'value' => null],
+            ],
+        ]);
         $user = User::factory()->create();
         $contact = WhatsAppContact::create([
+            'name' => 'Ana',
             'phone' => '+5215512345678',
             'is_opted_in' => true,
             'opted_in_at' => now(),
@@ -215,6 +309,7 @@ class WhatsAppMessagingTest extends TestCase
         $this->actingAs($user)
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$contact->id],
+                'template_id' => $template->id,
                 'consent_confirmation' => '1',
             ])
             ->assertRedirect(route('whatsapp.messages.create'));
@@ -222,12 +317,62 @@ class WhatsAppMessagingTest extends TestCase
         $this->assertDatabaseHas('whatsapp_messages', [
             'whatsapp_contact_id' => $contact->id,
             'recipient' => $contact->phone,
-            'body' => '',
+            'body' => 'Hola Ana, revisa tu aviso.',
             'status' => 'queued',
-            'template_name' => 'jaspers_market_plain_text_v1',
-            'template_language' => 'en_US',
+            'template_name' => $template->name,
+            'template_language' => $template->language,
             'user_id' => $user->id,
         ]);
+        $this->assertSame([[
+            'type' => 'body',
+            'parameters' => [[
+                'type' => 'text',
+                'text' => 'Ana',
+                'parameter_name' => 'nombre',
+            ]],
+        ]], WhatsAppMessage::query()->firstOrFail()->template_components);
+        Queue::assertPushed(SendWhatsAppMessage::class);
+    }
+
+    public function test_bulk_submission_renders_positional_template_parameters_in_order(): void
+    {
+        Queue::fake();
+        $this->configureWhatsApp();
+        $template = $this->approvedTemplate([
+            'body_preview' => 'Hola {{1}}, tu número registrado es {{2}}.',
+            'parameter_format' => 'positional',
+            'parameters' => [
+                ['name' => null, 'source' => 'contact_name', 'value' => null],
+                ['name' => null, 'source' => 'contact_phone', 'value' => null],
+            ],
+        ]);
+        $contact = WhatsAppContact::create([
+            'name' => 'Ana',
+            'phone' => '+5215512345678',
+            'is_opted_in' => true,
+            'opted_in_at' => now(),
+            'consent_source' => 'Formulario web',
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('whatsapp.messages.store'), [
+                'contact_ids' => [$contact->id],
+                'template_id' => $template->id,
+                'consent_confirmation' => '1',
+            ])
+            ->assertRedirect(route('whatsapp.messages.create'));
+
+        $message = WhatsAppMessage::query()->firstOrFail();
+        $this->assertSame('Hola Ana, tu número registrado es +5215512345678.', $message->body);
+        $this->assertSame([
+            [
+                'type' => 'body',
+                'parameters' => [
+                    ['type' => 'text', 'text' => 'Ana'],
+                    ['type' => 'text', 'text' => '+5215512345678'],
+                ],
+            ],
+        ], $message->template_components);
         Queue::assertPushed(SendWhatsAppMessage::class);
     }
 
@@ -235,6 +380,7 @@ class WhatsAppMessagingTest extends TestCase
     {
         Queue::fake();
         $this->configureWhatsApp();
+        $template = $this->approvedTemplate();
         $user = User::factory()->create();
         $contact = WhatsAppContact::create([
             'phone' => '+5215512345678',
@@ -246,10 +392,38 @@ class WhatsAppMessagingTest extends TestCase
             ->from(route('whatsapp.messages.create'))
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$contact->id],
+                'template_id' => $template->id,
                 'consent_confirmation' => '1',
             ])
             ->assertRedirect(route('whatsapp.messages.create'))
             ->assertSessionHasErrors('contact_ids');
+
+        $this->assertDatabaseCount('whatsapp_messages', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_bulk_submission_rejects_unapproved_templates(): void
+    {
+        Queue::fake();
+        $this->configureWhatsApp();
+        $template = $this->approvedTemplate(['status' => 'PENDING']);
+        $contact = WhatsAppContact::create([
+            'name' => 'Ana',
+            'phone' => '+5215512345678',
+            'is_opted_in' => true,
+            'opted_in_at' => now(),
+            'consent_source' => 'Formulario web',
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->from(route('whatsapp.messages.create'))
+            ->post(route('whatsapp.messages.store'), [
+                'contact_ids' => [$contact->id],
+                'template_id' => $template->id,
+                'consent_confirmation' => '1',
+            ])
+            ->assertRedirect(route('whatsapp.messages.create'))
+            ->assertSessionHasErrors('template_id');
 
         $this->assertDatabaseCount('whatsapp_messages', 0);
         Queue::assertNothingPushed();
@@ -316,7 +490,9 @@ class WhatsAppMessagingTest extends TestCase
             ->assertJsonFragment(['id' => $eligible->id, 'status' => 'Nunca enviado', 'is_eligible' => true])
             ->assertJsonFragment(['id' => $olderSend->id, 'status' => 'Periodo cumplido', 'is_eligible' => true])
             ->assertJsonMissing(['id' => $recentSend->id])
-            ->assertJsonMissing(['id' => $queued->id]);
+            ->assertJsonMissing(['id' => $queued->id])
+            ->assertJsonMissingPath('data.0.monto')
+            ->assertJsonMissingPath('data.0.descuento');
 
         $this->getJson(route('whatsapp.contacts.table', ['status' => 'recently_sent']))
             ->assertOk()
@@ -350,6 +526,7 @@ class WhatsAppMessagingTest extends TestCase
     {
         Queue::fake();
         $this->configureWhatsApp();
+        $template = $this->approvedTemplate();
         $recent = WhatsAppContact::create([
             'phone' => '+5215512345678',
             'is_opted_in' => true,
@@ -374,6 +551,7 @@ class WhatsAppMessagingTest extends TestCase
             ->from(route('whatsapp.messages.create'))
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$recent->id, $queued->id],
+                'template_id' => $template->id,
                 'consent_confirmation' => '1',
             ])
             ->assertRedirect(route('whatsapp.messages.create'))
@@ -407,10 +585,22 @@ class WhatsAppMessagingTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_job_sends_meta_plain_text_template_using_the_configured_cloud_api(): void
+    public function test_job_sends_selected_meta_template_with_body_parameters_using_the_cloud_api(): void
     {
         $this->configureWhatsApp();
+        $template = $this->approvedTemplate([
+            'name' => 'account_notice',
+            'language' => 'es_MX',
+            'body_preview' => 'Hola {{nombre}}, revisa tu aviso.',
+            'parameter_format' => 'named',
+            'parameters' => [
+                ['name' => 'nombre', 'source' => 'contact_name', 'value' => null],
+            ],
+            'url_button_label' => 'Ver aviso',
+            'url_button_url' => 'https://example.com/aviso',
+        ]);
         $contact = WhatsAppContact::create([
+            'name' => 'Ana',
             'phone' => '+5215512345678',
             'is_opted_in' => true,
             'opted_in_at' => now(),
@@ -419,9 +609,17 @@ class WhatsAppMessagingTest extends TestCase
         $message = WhatsAppMessage::create([
             'whatsapp_contact_id' => $contact->id,
             'recipient' => $contact->phone,
-            'body' => 'Mensaje informativo',
-            'template_name' => 'jaspers_market_plain_text_v1',
-            'template_language' => 'en_US',
+            'body' => 'Hola Ana, revisa tu aviso.',
+            'template_name' => $template->name,
+            'template_language' => $template->language,
+            'template_components' => [[
+                'type' => 'body',
+                'parameters' => [[
+                    'type' => 'text',
+                    'text' => 'Ana',
+                    'parameter_name' => 'nombre',
+                ]],
+            ]],
             'status' => 'queued',
         ]);
         Http::fake([
@@ -442,10 +640,14 @@ class WhatsAppMessagingTest extends TestCase
             && $request->hasHeader('Authorization', 'Bearer test-token')
             && $request['to'] === '+5215512345678'
             && $request['messaging_product'] === 'whatsapp'
+            && $request['recipient_type'] === 'individual'
             && $request['type'] === 'template'
-            && $request['template']['name'] === 'jaspers_market_plain_text_v1'
-            && $request['template']['language']['code'] === 'en_US'
-            && ! isset($request['template']['components'])
+            && $request['template']['name'] === 'account_notice'
+            && $request['template']['language']['code'] === 'es_MX'
+            && $request['template']['components'][0]['type'] === 'body'
+            && $request['template']['components'][0]['parameters'][0]['parameter_name'] === 'nombre'
+            && $request['template']['components'][0]['parameters'][0]['text'] === 'Ana'
+            && ! isset($request['template']['components'][1])
             && ! isset($request['text']));
     }
 
@@ -481,8 +683,19 @@ class WhatsAppMessagingTest extends TestCase
             'services.whatsapp.access_token' => 'test-token',
             'services.whatsapp.phone_number_id' => '123456',
             'services.whatsapp.graph_api_version' => 'v25.0',
-            'services.whatsapp.template_name' => 'jaspers_market_plain_text_v1',
-            'services.whatsapp.template_language' => 'en_US',
         ]);
+    }
+
+    private function approvedTemplate(array $overrides = []): WhatsAppTemplate
+    {
+        return WhatsAppTemplate::create(array_merge([
+            'name' => 'approved_info_template',
+            'language' => 'es_MX',
+            'category' => 'UTILITY',
+            'status' => 'APPROVED',
+            'body_preview' => 'Aviso informativo.',
+            'parameter_format' => 'none',
+            'parameters' => [],
+        ], $overrides));
     }
 }

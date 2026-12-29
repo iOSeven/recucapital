@@ -9,6 +9,7 @@ use App\Http\Controllers\SmsMessageController;
 use App\Http\Controllers\TwilioWebhookController;
 use App\Http\Controllers\WhatsAppContactController;
 use App\Http\Controllers\WhatsAppMessageController;
+use App\Http\Controllers\WhatsAppTemplateController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [HomeController::class, 'index']);
@@ -50,6 +51,14 @@ Route::middleware('auth')->group(function () {
     Route::resource('whatsapp/contacts', WhatsAppContactController::class)
         ->except('show')
         ->names('whatsapp.contacts');
+    Route::get('/whatsapp/plantillas', [WhatsAppTemplateController::class, 'index'])
+        ->name('whatsapp.templates.index');
+    Route::post('/whatsapp/plantillas', [WhatsAppTemplateController::class, 'store'])
+        ->name('whatsapp.templates.store');
+    Route::put('/whatsapp/plantillas/{whatsAppTemplate}', [WhatsAppTemplateController::class, 'update'])
+        ->name('whatsapp.templates.update');
+    Route::delete('/whatsapp/plantillas/{whatsAppTemplate}', [WhatsAppTemplateController::class, 'destroy'])
+        ->name('whatsapp.templates.destroy');
     Route::get('/whatsapp/messages', [WhatsAppMessageController::class, 'create'])
         ->name('whatsapp.messages.create');
     Route::get('/whatsapp/contact-table', [WhatsAppMessageController::class, 'tableContacts'])
