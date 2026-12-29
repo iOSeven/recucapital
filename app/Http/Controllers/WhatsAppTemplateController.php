@@ -17,10 +17,14 @@ class WhatsAppTemplateController extends Controller
             if ($company && $request->user()->isAdmin()) {
                 $query->orWhereNull('company_id');
             }
-        });
+        })->orderBy('name')->orderBy('language')->get();
+        $editingTemplateId = $request->session()->getOldInput('record_id');
 
         return view('whatsapp.templates.index', [
-            'templates' => $templates->orderBy('name')->orderBy('language')->get(),
+            'templates' => $templates,
+            'editingTemplate' => $editingTemplateId
+                ? $templates->firstWhere('id', (int) $editingTemplateId)
+                : null,
             'activeCompany' => $company,
         ]);
     }

@@ -105,8 +105,16 @@ class AdminManagementTest extends TestCase
         $this->actingAs($admin)
             ->get(route('whatsapp.messages.create', ['company_id' => $company->id]))
             ->assertOk();
-        $this->get(route('admin.companies.index'))->assertOk();
-        $this->get(route('admin.users.index'))->assertOk();
+        $this->get(route('admin.companies.index'))
+            ->assertOk()
+            ->assertSee('Directorio de empresas')
+            ->assertSee('data-crm-form', false)
+            ->assertSee('data-crm-table', false);
+        $this->get(route('admin.users.index'))
+            ->assertOk()
+            ->assertSee('Directorio de usuarios')
+            ->assertSee('data-crm-form', false)
+            ->assertSee('data-crm-table', false);
     }
 
     public function test_admin_can_create_and_update_company_without_exposing_secrets(): void

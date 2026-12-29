@@ -54,6 +54,7 @@ Route::middleware('auth')->group(function () {
         Route::middleware('module:whatsapp')->group(function () {
             Route::get('/whatsapp/contacts', [WhatsAppContactController::class, 'index'])->name('whatsapp.contacts.index');
             Route::get('/whatsapp/contact-table', [WhatsAppMessageController::class, 'tableContacts'])->name('whatsapp.contacts.table');
+            Route::get('/whatsapp/contacts/manage-table', [WhatsAppContactController::class, 'tableForManagement'])->name('whatsapp.contacts.manage-table');
             Route::get('/whatsapp/contacts/create', [WhatsAppContactController::class, 'create'])->middleware('module.manage:whatsapp')->name('whatsapp.contacts.create');
             Route::post('/whatsapp/contacts', [WhatsAppContactController::class, 'store'])->middleware('module.manage:whatsapp')->name('whatsapp.contacts.store');
             Route::get('/whatsapp/contacts/template', [WhatsAppContactController::class, 'template'])->middleware('module.manage:whatsapp')->name('whatsapp.contacts.template');

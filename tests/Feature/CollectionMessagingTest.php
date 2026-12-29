@@ -29,8 +29,11 @@ class CollectionMessagingTest extends TestCase
         $this->actingAs($this->makeAdmin())
             ->get(route('collections.messages.index'))
             ->assertOk()
-            ->assertSee('Administración de mensajes')
-            ->assertSee('El contenido de WhatsApp se administra en Meta.');
+            ->assertSee('Mensajes SMS')
+            ->assertSee('Biblioteca de mensajes')
+            ->assertSee('plantillas de WhatsApp se administran aparte')
+            ->assertSee('data-crm-form', false)
+            ->assertSee('data-crm-table', false);
 
         $this->get(route('collections.sms.create'))
             ->assertOk()
@@ -55,6 +58,10 @@ class CollectionMessagingTest extends TestCase
             'channel' => 'sms',
             'append_financial_summary' => true,
         ]);
+        $this->get(route('collections.messages.index'))
+            ->assertOk()
+            ->assertSee('Aviso con resumen')
+            ->assertSee('data-crm-record', false);
 
         $this->put(route('collections.messages.settings'), [
             'balance_label' => 'Principal:',

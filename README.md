@@ -81,6 +81,8 @@ El seeder es repetible: si el correo ya existe, actualiza esa misma cuenta y su 
 
 Consulta la [guía paso a paso de administración de usuarios, empresas y módulos](./docs/administracion-usuarios-empresas-modulos.md) para promover la primera cuenta, asignar usuarios y activar permisos.
 
+Para publicar cambios en el servidor, consulta la [guía de despliegue por SSH](./docs/despliegue-servidor-ssh.md).
+
 - Los registros nuevos reciben el rol de usuario normal. Para promover de forma explícita una cuenta existente, primero créala desde el portal y luego ejecuta en el servidor:
 
   ```bash

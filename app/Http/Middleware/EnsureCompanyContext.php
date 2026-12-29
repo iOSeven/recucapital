@@ -20,7 +20,7 @@ class EnsureCompanyContext
         $companyFilter = null;
 
         if ($user->isAdmin() && in_array($requestedId, ['all', 'unassigned'], true)
-            && $request->routeIs('whatsapp.contacts.index', 'whatsapp.contacts.table')) {
+            && $request->routeIs('whatsapp.contacts.index', 'whatsapp.contacts.table', 'whatsapp.contacts.manage-table')) {
             $companyFilter = $requestedId;
             $request->session()->forget('active_company_id');
             $request->attributes->set('activeCompany', null);

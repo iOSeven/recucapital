@@ -19,11 +19,17 @@ class CompanyController extends Controller
 {
     public function index()
     {
+        $companies = Company::query()
+            ->with(['users', 'modules'])
+            ->orderBy('name')
+            ->get();
+        $editingCompanyId = request()->session()->getOldInput('record_id');
+
         return view('admin.companies.index', [
-            'companies' => Company::query()
-                ->with(['users', 'modules'])
-                ->orderBy('name')
-                ->get(),
+            'companies' => $companies,
+            'editingCompany' => $editingCompanyId
+                ? $companies->firstWhere('id', (int) $editingCompanyId)
+                : null,
         ]);
     }
 

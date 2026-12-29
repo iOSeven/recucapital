@@ -19,10 +19,14 @@ class SavedMessageController extends Controller
             if ($company && $request->user()->isAdmin()) {
                 $query->orWhereNull('company_id');
             }
-        });
+        })->orderBy('channel')->orderBy('name')->get();
+        $editingMessageId = $request->session()->getOldInput('record_id');
 
         return view('collections.messages.index', [
-            'messages' => $messages->orderBy('channel')->orderBy('name')->get(),
+            'messages' => $messages,
+            'editingMessage' => $editingMessageId
+                ? $messages->firstWhere('id', (int) $editingMessageId)
+                : null,
             'settings' => $this->settingsFor($company?->id),
             'activeCompany' => $company,
         ]);

@@ -16,10 +16,15 @@ class UserController extends Controller
 {
     public function index()
     {
+        $users = User::query()->with(['companies', 'modules'])->orderBy('name')->get();
+        $editingUserId = request()->session()->getOldInput('record_id');
+
         return view('admin.users.index', [
-            'users' => User::query()->with(['companies', 'modules'])->orderBy('name')->get(),
+            'users' => $users,
             'companies' => Company::query()->orderBy('name')->get(),
+            'modules' => Module::query()->orderBy('name')->get(),
             'adminCount' => User::query()->where('role', 'admin')->count(),
+            'editingUser' => $editingUserId ? $users->firstWhere('id', (int) $editingUserId) : null,
         ]);
     }
 

@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Exports\WhatsAppContactsTemplateExport;
 use App\Jobs\SendWhatsAppMessage;
 use App\Models\Company;
+use App\Models\Module;
+use App\Models\User;
 use App\Models\WhatsAppContact;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppTemplate;
@@ -36,7 +38,9 @@ class WhatsAppMessagingTest extends TestCase
         $this->get(route('whatsapp.contacts.index'))
             ->assertOk()
             ->assertSee(route('whatsapp.contacts.import'))
-            ->assertSee('nombre, telefono, monto, descuento');
+            ->assertSee('nombre, telefono, monto, descuento')
+            ->assertSee('Directorio de contactos')
+            ->assertSee('data-crm-table', false);
         $this->get(route('whatsapp.contacts.create'))->assertOk();
         $this->get(route('whatsapp.messages.create'))
             ->assertOk()
@@ -49,7 +53,64 @@ class WhatsAppMessagingTest extends TestCase
         $this->get(route('whatsapp.templates.index'))
             ->assertOk()
             ->assertSee('Registrar plantilla')
+            ->assertSee('Catálogo de plantillas')
+            ->assertSee('data-crm-form', false)
+            ->assertSee('data-crm-table', false)
             ->assertSee('UTILITY (fija)');
+    }
+
+    public function test_contact_management_table_paginates_and_returns_selected_record_data(): void
+    {
+        $this->makeContact([
+            'company_id' => $this->company->id,
+            'name' => 'Ana Contacto',
+            'phone' => '+5215512345601',
+        ]);
+        $this->makeContact([
+            'company_id' => $this->company->id,
+            'name' => 'Luis Contacto',
+            'phone' => '+5215512345602',
+        ]);
+
+        $response = $this->actingAs($this->makeAdmin())
+            ->getJson(route('whatsapp.contacts.manage-table', [
+                'company_id' => $this->company->id,
+                'draw' => 1,
+                'start' => 0,
+                'length' => 1,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('recordsTotal', 2)
+            ->assertJsonPath('recordsFiltered', 2);
+
+        $this->assertCount(1, $response->json('data'));
+        $this->assertNotEmpty($response->json('data.0.crm_record.updateUrl'));
+        $this->assertNotEmpty($response->json('data.0.crm_record.deleteUrl'));
+    }
+
+    public function test_contact_management_table_does_not_expose_edit_data_to_read_only_users(): void
+    {
+        $contact = $this->makeContact([
+            'company_id' => $this->company->id,
+            'name' => 'Contacto de solo lectura',
+            'phone' => '+5215512345603',
+        ]);
+        $user = User::factory()->create();
+        $user->companies()->attach($this->company->id);
+        $module = Module::query()->where('slug', 'whatsapp')->firstOrFail();
+        $user->modules()->attach($module->id, ['enabled' => true]);
+        $this->company->modules()->attach($module->id, [
+            'enabled' => true,
+            'normal_users_can_manage' => false,
+        ]);
+
+        $this->actingAs($user)
+            ->getJson(route('whatsapp.contacts.manage-table', [
+                'company_id' => $this->company->id,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $contact->id)
+            ->assertJsonPath('data.0.crm_record', null);
     }
 
     public function test_template_registry_saves_approved_named_parameters_and_static_url_button(): void

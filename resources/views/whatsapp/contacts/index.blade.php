@@ -1,75 +1,187 @@
 @extends('layouts.guest')
 
 @section('content')
-<div class="dashboard-page whatsapp-page">
+@php
+    $contactColumns = [
+        ['data' => 'name'],
+        ['data' => 'phone'],
+        ['data' => 'company'],
+        ['data' => 'monto'],
+        ['data' => 'descuento'],
+        ['data' => 'whatsapp_consent'],
+        ['data' => 'sms_consent'],
+        ['data' => 'last_message_sent_at'],
+        ['data' => 'updated_at'],
+    ];
+    if ($canManage) {
+        $contactColumns[] = ['data' => 'id', 'type' => 'action'];
+    }
+@endphp
+<div class="dashboard-page whatsapp-page crm-page">
     <div class="dashboard-header">
         <div>
-            <span class="dashboard-badge">WhatsApp</span>
+            <span class="dashboard-badge">WhatsApp · Directorio</span>
             <h1>Contactos</h1>
-            <p>Administra teléfonos y el consentimiento para recibir mensajes.</p>
+            <p>Empresa: <strong>{{ $activeCompany?->name ?? ($companyFilter === 'all' ? 'Todas las empresas' : 'Sin empresa seleccionada') }}</strong>. Consulta teléfonos, datos de cartera y consentimiento por canal.</p>
         </div>
         <div class="dashboard-actions">
-            <a href="{{ route('whatsapp.messages.create', ['company_id' => $activeCompany?->id]) }}" class="lb-btn lb-btn-outline">
-                <i class="bi bi-send"></i> Enviar mensajes
-            </a>
+            <a href="{{ route('whatsapp.messages.create', ['company_id' => $activeCompany?->id]) }}" class="lb-btn lb-btn-outline"><i class="bi bi-send"></i> Enviar mensajes</a>
             @if($canManage)
-                <a href="{{ route('whatsapp.contacts.create', ['company_id' => $activeCompany?->id]) }}" class="lb-btn lb-btn-primary">
-                    <i class="bi bi-person-plus"></i> Agregar contacto
-                </a>
+                <button type="button" class="lb-btn lb-btn-primary" data-crm-reset-target="#contact-form"><i class="bi bi-person-plus"></i> Nuevo contacto</button>
             @endif
         </div>
     </div>
 
-    @if(session('success'))
-        <div class="lb-alert success">{{ session('success') }}</div>
-    @endif
+    @if(session('success')) <div class="lb-alert success">{{ session('success') }}</div> @endif
     @if($errors->has('file'))
-        <div class="lb-alert warning">
-            @foreach($errors->get('file') as $error)
-                <div>{{ $error }}</div>
-            @endforeach
-        </div>
+        <div class="lb-alert warning">@foreach($errors->get('file') as $error)<div>{{ $error }}</div>@endforeach</div>
     @endif
+    @if($errors->any() && !$errors->has('file'))
+        <div class="lb-alert warning">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>
+    @endif
+
+    <section class="crm-overview-grid" aria-label="Resumen de contactos">
+        <article class="dashboard-card crm-metric-card">
+            <span class="crm-metric-icon"><i class="bi bi-person-lines-fill"></i></span>
+            <div><span>Contactos en vista</span><strong>{{ $contactsCount }}</strong></div>
+        </article>
+        <article class="dashboard-card crm-metric-card">
+            <span class="crm-metric-icon gold"><i class="bi bi-building"></i></span>
+            <div><span>Empresa</span><strong>{{ $activeCompany?->name ?? ($companyFilter === 'all' ? 'Todas' : 'Sin asignar') }}</strong></div>
+        </article>
+        <article class="dashboard-card crm-metric-card">
+            <span class="crm-metric-icon"><i class="bi bi-shield-check"></i></span>
+            <div><span>Consentimiento requerido</span><strong>Por canal</strong></div>
+        </article>
+    </section>
 
     @if($canManage)
-    <section class="dashboard-card whatsapp-import-card">
-        <div class="card-header-row">
-            <div>
-                <h3>Importar contactos desde Excel</h3>
-                <p>Sube hasta 5,000 filas en Excel (.xlsx, .xls) o CSV. Usa texto en todas las columnas y expresa el descuento como porcentaje, por ejemplo 60%. Los contactos nuevos se importan sin consentimiento para WhatsApp ni SMS.</p>
+        <section class="dashboard-card crm-help-card">
+            <i class="bi bi-info-circle"></i>
+            <p>Selecciona una fila para editar sus datos o el consentimiento. Los contactos nuevos y los importados no reciben mensajes hasta que se registre su autorización explícita.</p>
+        </section>
+
+        <section class="dashboard-card crm-editor-card" id="contact-form-section">
+            <div class="crm-section-heading">
+                <div>
+                    <h2 data-crm-form-title>{{ $editingContact ? 'Editar contacto' : 'Agregar contacto' }}</h2>
+                    <p>Registra una persona y administra su consentimiento de forma independiente para WhatsApp y SMS.</p>
+                </div>
+                <button type="button" class="lb-btn lb-btn-outline" data-crm-reset-target="#contact-form"><i class="bi bi-plus-lg"></i> Nuevo contacto</button>
             </div>
-            <a href="{{ route('whatsapp.contacts.template') }}" class="lb-btn lb-btn-outline">
-                <i class="bi bi-download"></i> Descargar plantilla
-            </a>
-        </div>
-        <form method="POST" action="{{ route('whatsapp.contacts.import') }}" enctype="multipart/form-data" class="whatsapp-import-form">
-            @csrf
-            <div>
-                <label for="import-company" class="form-label">Empresa de la cartera</label>
-                <select id="import-company" name="company_id" class="form-select" required>
-                    <option value="">Selecciona una empresa</option>
-                    @foreach($companies as $company)
-                        <option value="{{ $company->id }}" @selected(old('company_id', $activeCompany?->id) == $company->id)>{{ $company->name }}</option>
-                    @endforeach
-                </select>
+            <form
+                id="contact-form"
+                method="POST"
+                action="{{ $editingContact ? route('whatsapp.contacts.update', ['contact' => $editingContact, 'company_id' => $activeCompany?->id]) : route('whatsapp.contacts.store', ['company_id' => $activeCompany?->id]) }}"
+                class="whatsapp-form"
+                data-crm-form
+                data-create-action="{{ route('whatsapp.contacts.store', ['company_id' => $activeCompany?->id]) }}"
+                data-create-title="Agregar contacto"
+                data-update-title="Editar contacto"
+                data-create-label="Guardar contacto"
+                data-update-label="Guardar cambios"
+            >
+                @csrf
+                    <input type="hidden" name="record_id" value="{{ old('record_id', $editingContact?->id) }}">
+                    <input type="hidden" name="_method" value="PUT" data-crm-method @disabled(!$editingContact)>
+                <div class="whatsapp-form-grid">
+                    <div>
+                        <label for="contact-company" class="form-label">Empresa de la cartera</label>
+                        <select id="contact-company" name="company_id" class="form-select" required>
+                            <option value="">Selecciona una empresa</option>
+                            @foreach($companies as $company)
+                                <option value="{{ $company->id }}" @selected(old('company_id', $editingContact?->company_id ?? $activeCompany?->id) == $company->id)>{{ $company->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('company_id') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                    </div>
+                    <div>
+                        <label for="contact-name" class="form-label">Nombre (opcional)</label>
+                        <input id="contact-name" name="name" value="{{ old('name', $editingContact?->name) }}" class="form-control" maxlength="120">
+                        @error('name') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                    </div>
+                    <div>
+                        <label for="contact-phone" class="form-label">Teléfono internacional</label>
+                        <input id="contact-phone" name="phone" value="{{ old('phone', $editingContact?->phone) }}" class="form-control" placeholder="+5215512345678" required autocomplete="tel">
+                        <small class="form-text">Incluye +, código de país y número (formato E.164).</small>
+                        @error('phone') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                    </div>
+                    <div>
+                        <label for="contact-amount" class="form-label">Monto (opcional)</label>
+                        <input id="contact-amount" name="monto" type="text" value="{{ old('monto', $editingContact?->monto) }}" class="form-control">
+                        <small class="form-text">Para el resumen SMS: decimal con punto, sin moneda ni separadores.</small>
+                        @error('monto') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                    </div>
+                    <div>
+                        <label for="contact-discount" class="form-label">Descuento (opcional)</label>
+                        <input id="contact-discount" name="descuento" type="text" value="{{ old('descuento', $editingContact?->descuento) }}" class="form-control" placeholder="60%">
+                        @error('descuento') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                    </div>
+                </div>
+
+                <section class="whatsapp-consent-box">
+                    <h3>Preferencias de comunicación</h3>
+                    <label class="whatsapp-check">
+                        <input type="checkbox" name="is_opted_in" value="1" @checked(old('is_opted_in', $editingContact?->is_opted_in && ! $editingContact?->opted_out_at))>
+                        <span>La persona aceptó recibir comunicaciones por WhatsApp. Desmárcalo para registrar una baja.</span>
+                    </label>
+                    <div>
+                        <label for="contact-consent-source" class="form-label">Origen del consentimiento WhatsApp</label>
+                        <input id="contact-consent-source" name="consent_source" value="{{ old('consent_source', $editingContact?->consent_source) }}" class="form-control" maxlength="255" placeholder="Ej. formulario web, consentimiento en sucursal">
+                        @error('consent_source') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                    </div>
+                    <label class="whatsapp-check">
+                        <input type="checkbox" name="sms_is_opted_in" value="1" @checked(old('sms_is_opted_in', $editingContact?->sms_is_opted_in && ! $editingContact?->sms_opted_out_at))>
+                        <span>La persona aceptó recibir comunicaciones por SMS.</span>
+                    </label>
+                    <div>
+                        <label for="contact-sms-consent-source" class="form-label">Origen del consentimiento SMS</label>
+                        <input id="contact-sms-consent-source" name="sms_consent_source" value="{{ old('sms_consent_source', $editingContact?->sms_consent_source) }}" class="form-control" maxlength="255" placeholder="Ej. formulario web, consentimiento en sucursal">
+                        @error('sms_consent_source') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                    </div>
+                </section>
+
+                <div class="crm-form-actions">
+                    <button class="lb-btn lb-btn-primary" type="submit" data-crm-submit>{{ $editingContact ? 'Guardar cambios' : 'Guardar contacto' }}</button>
+                    <button class="lb-btn lb-btn-outline" type="button" data-crm-reset>Limpiar formulario</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="dashboard-card crm-editor-card">
+            <div class="crm-section-heading">
+                <div>
+                    <h2>Importar contactos</h2>
+                    <p>Sube hasta 5,000 filas desde Excel o CSV. Los nuevos registros no reciben consentimiento automáticamente.</p>
+                </div>
+                <a href="{{ route('whatsapp.contacts.template') }}" class="lb-btn lb-btn-outline"><i class="bi bi-download"></i> Descargar plantilla</a>
             </div>
-            <div>
-                <label for="contacts-file" class="form-label">Archivo con columnas: nombre, telefono, monto, descuento</label>
-                <input id="contacts-file" type="file" name="file" class="form-control" accept=".xlsx,.xls,.csv" required>
-                <small class="form-text">El teléfono debe incluir el código de país, por ejemplo +5215512345678. Si un CSV elimina el + inicial, conserva todos los dígitos internacionales. Si el teléfono ya existe, se actualizan nombre, monto y descuento, sin alterar su consentimiento ni historial.</small>
-            </div>
-            <button type="submit" class="lb-btn lb-btn-primary">
-                <i class="bi bi-upload"></i> Importar archivo
-            </button>
-        </form>
-    </section>
+            <form method="POST" action="{{ route('whatsapp.contacts.import') }}" enctype="multipart/form-data" class="whatsapp-import-form">
+                @csrf
+                <div>
+                    <label for="import-company" class="form-label">Empresa de la cartera</label>
+                    <select id="import-company" name="company_id" class="form-select" required>
+                        <option value="">Selecciona una empresa</option>
+                        @foreach($companies as $company)
+                            <option value="{{ $company->id }}" @selected(old('company_id', $activeCompany?->id) == $company->id)>{{ $company->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label for="contacts-file" class="form-label">Archivo: nombre, telefono, monto, descuento</label>
+                    <input id="contacts-file" type="file" name="file" class="form-control" accept=".xlsx,.xls,.csv" required>
+                    <small class="form-text">El teléfono debe incluir el código internacional. Si ya existe, se actualizan nombre, monto y descuento, sin alterar su consentimiento ni historial.</small>
+                </div>
+                <button type="submit" class="lb-btn lb-btn-primary"><i class="bi bi-upload"></i> Importar archivo</button>
+            </form>
+        </section>
     @endif
 
-    <section class="dashboard-card table-card">
-        <div class="card-header-row">
+    <section class="dashboard-card crm-table-card">
+        <div class="crm-section-heading">
             <div>
-                <h3>Directorio</h3>
-                <p>Los mensajes solo se pueden dirigir a contactos con consentimiento vigente.</p>
+                <h2>Directorio de contactos</h2>
+                <p>Busca en la cartera, ordena los resultados y revisa el consentimiento y el último envío.</p>
             </div>
             <form method="GET" action="{{ route('whatsapp.contacts.index') }}" class="whatsapp-company-filter">
                 <label for="contacts-company-filter" class="form-label">Filtrar por empresa</label>
@@ -84,79 +196,59 @@
                 </select>
             </form>
         </div>
-
-        <div class="table-responsive">
-            <table class="lb-table">
+        <div class="crm-table-wrap">
+            <table
+                id="contact-directory-table"
+                class="table table-hover crm-table"
+                data-crm-table
+                data-server-side="true"
+                data-source="{{ route('whatsapp.contacts.manage-table') }}"
+                data-filter="#contacts-company-filter"
+                data-columns='@json($contactColumns)'
+            >
                 <thead>
                     <tr>
                         <th>Nombre</th>
-                        <th>Teléfono (E.164)</th>
+                        <th>Teléfono</th>
                         <th>Empresa</th>
                         <th>Monto</th>
                         <th>Descuento</th>
-                        <th>Consentimiento</th>
-                        <th>Consentimiento SMS</th>
-                        <th>Origen</th>
-                        <th>Origen consentimiento SMS</th>
+                        <th>WhatsApp</th>
+                        <th>SMS</th>
                         <th>Último mensaje aceptado</th>
                         <th>Actualizado</th>
                         @if($canManage)<th>Acciones</th>@endif
                     </tr>
                 </thead>
-                <tbody>
-                    @forelse($contacts as $contact)
-                        <tr>
-                            <td>{{ $contact->name ?: '—' }}</td>
-                            <td>{{ $contact->phone }}</td>
-                            <td>{{ $contact->company?->name ?? 'Sin empresa' }}</td>
-                            <td>{{ $contact->monto ?: '—' }}</td>
-                            <td>{{ $contact->descuento ?: '—' }}</td>
-                            <td>
-                                @if($contact->is_opted_in && !$contact->opted_out_at)
-                                    <span class="whatsapp-status is-active">Aceptado</span>
-                                @else
-                                    <span class="whatsapp-status is-inactive">Sin consentimiento</span>
-                                @endif
-                            </td>
-                            <td>
-                                @if($contact->sms_is_opted_in && !$contact->sms_opted_out_at)
-                                    <span class="whatsapp-status is-active">Aceptado</span>
-                                @else
-                                    <span class="whatsapp-status is-inactive">Sin consentimiento</span>
-                                @endif
-                            </td>
-                            <td>{{ $contact->consent_source ?: '—' }}</td>
-                            <td>{{ $contact->sms_consent_source ?: '—' }}</td>
-                            <td>{{ $contact->last_message_sent_at?->format('d/m/Y H:i') ?? 'Nunca' }}</td>
-                            <td>{{ $contact->updated_at->format('d/m/Y H:i') }}</td>
-                            @if($canManage)
-                                <td>
-                                    <div class="whatsapp-row-actions">
-                                        <a class="lb-btn lb-btn-outline" href="{{ route('whatsapp.contacts.edit', ['contact' => $contact, 'company_id' => $activeCompany?->id]) }}">Editar / baja</a>
-                                        <form method="POST" action="{{ route('whatsapp.contacts.destroy', ['contact' => $contact, 'company_id' => $activeCompany?->id]) }}" onsubmit="return confirm('¿Eliminar este contacto? Los registros de mensajes se conservarán.');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button class="lb-btn lb-btn-danger" type="submit">Eliminar</button>
-                                        </form>
-                                    </div>
-                                </td>
-                            @endif
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="{{ $canManage ? 12 : 11 }}">
-                                <div class="lb-empty">
-                                    <i class="bi bi-person-lines-fill"></i>
-                                    <h4>Aún no hay contactos</h4>
-                                    <p>Agrega teléfonos en formato internacional. Registra el consentimiento antes de incluirlos en un envío.</p>
-                                </div>
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
+                <tbody></tbody>
             </table>
         </div>
-        <div class="dashboard-pagination">{{ $contacts->links() }}</div>
     </section>
+
+    @if($canManage)
+        <form id="contact-delete-form" method="POST" action="" hidden>
+            @csrf
+            @method('DELETE')
+        </form>
+    @endif
 </div>
+
+@if($canManage)
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const tableElement = $('#contact-directory-table');
+    const deleteForm = document.getElementById('contact-delete-form');
+
+    tableElement.on('click', '[data-delete-contact]', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const record = tableElement.DataTable().row($(this).closest('tr')).data()?.crm_record;
+        if (!record?.deleteUrl) return;
+        if (!window.confirm('¿Eliminar este contacto? Los registros de mensajes se conservarán.')) return;
+        deleteForm.action = record.deleteUrl;
+        deleteForm.requestSubmit();
+    });
+});
+</script>
+@endif
 @endsection

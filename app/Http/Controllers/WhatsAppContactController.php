@@ -7,6 +7,7 @@ use App\Imports\WhatsAppContactsImport;
 use App\Models\Company;
 use App\Models\WhatsAppContact;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +21,16 @@ class WhatsAppContactController extends Controller
 {
     public function index(Request $request)
     {
+        $activeCompany = $request->attributes->get('activeCompany');
+        $editingContactId = $request->session()->getOldInput('record_id');
+        $editingContact = $editingContactId
+            ? WhatsAppContact::query()->find($editingContactId)
+            : null;
+        if ($editingContact && ! $request->user()->isAdmin()
+            && $editingContact->company_id !== $activeCompany?->id) {
+            $editingContact = null;
+        }
+
         $query = WhatsAppContact::query()->with('company')->latest();
         $companyFilter = $request->attributes->get('companyFilter');
 
@@ -29,10 +40,9 @@ class WhatsAppContactController extends Controller
             $query->where('company_id', $request->attributes->get('activeCompany')?->id);
         }
 
-        $contacts = $query->paginate(25)->withQueryString();
-
         return view('whatsapp.contacts.index', [
-            'contacts' => $contacts,
+            'contactsCount' => $query->count(),
+            'editingContact' => $editingContact,
             'companies' => $request->user()->isAdmin()
                 ? Company::query()->orderBy('name')->get()
                 : $request->user()->companies()->where('companies.active', true)->orderBy('name')->get(),
@@ -40,6 +50,111 @@ class WhatsAppContactController extends Controller
             'companyFilter' => $companyFilter,
             'canManage' => $request->user()->isAdmin()
                 || $request->attributes->get('activeCompany')?->usersCanManageModule('whatsapp'),
+        ]);
+    }
+
+    public function tableForManagement(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'draw' => ['nullable', 'integer', 'min:0'],
+            'company_id' => ['nullable', 'string', 'max:20'],
+            'start' => ['nullable', 'integer', 'min:0'],
+            'length' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'search' => ['nullable', 'array'],
+            'search.value' => ['nullable', 'string', 'max:100'],
+            'order' => ['nullable', 'array', 'max:1'],
+            'order.0.column' => ['nullable', 'integer', 'min:0', 'max:8'],
+            'order.0.dir' => ['nullable', Rule::in(['asc', 'desc'])],
+        ]);
+
+        $companyFilter = $request->attributes->get('companyFilter');
+        $company = $request->attributes->get('activeCompany');
+        $canManage = $request->user()->isAdmin() || $company?->usersCanManageModule('whatsapp');
+        $query = WhatsAppContact::query()->with('company');
+        if ($companyFilter === 'unassigned') {
+            $query->whereNull('company_id');
+        } elseif ($companyFilter !== 'all') {
+            $query->where('company_id', $request->attributes->get('activeCompany')?->id);
+        }
+
+        $recordsTotal = (clone $query)->count();
+        $term = trim($validated['search']['value'] ?? '');
+        if ($term !== '') {
+            $query->where(function ($contacts) use ($term): void {
+                $contacts->where('name', 'like', "%{$term}%")
+                    ->orWhere('phone', 'like', "%{$term}%")
+                    ->orWhere('monto', 'like', "%{$term}%")
+                    ->orWhere('descuento', 'like', "%{$term}%")
+                    ->orWhereHas('company', fn ($companies) => $companies->where('name', 'like', "%{$term}%"));
+            });
+        }
+
+        $recordsFiltered = (clone $query)->count();
+        $orderColumns = [
+            0 => 'name',
+            1 => 'phone',
+            2 => 'company_id',
+            3 => 'monto',
+            4 => 'descuento',
+            5 => 'is_opted_in',
+            6 => 'sms_is_opted_in',
+            7 => 'last_message_sent_at',
+            8 => 'updated_at',
+        ];
+        $orderColumn = $validated['order'][0]['column'] ?? 8;
+        $query->orderBy(
+            $orderColumns[$orderColumn] ?? 'updated_at',
+            $validated['order'][0]['dir'] ?? 'desc'
+        )->orderBy('id');
+
+        $contacts = $query
+            ->skip($validated['start'] ?? 0)
+            ->take($validated['length'] ?? 10)
+            ->get();
+
+        return response()->json([
+            'draw' => (int) ($validated['draw'] ?? 0),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $contacts->map(fn (WhatsAppContact $contact) => [
+                'id' => $contact->id,
+                'name' => $contact->name ?: '—',
+                'phone' => $contact->phone,
+                'company' => $contact->company?->name ?? 'Sin empresa',
+                'monto' => $contact->monto ?: '—',
+                'descuento' => $contact->descuento ?: '—',
+                'whatsapp_consent' => $contact->is_opted_in && ! $contact->opted_out_at
+                    ? 'Aceptado'
+                    : 'Sin consentimiento',
+                'sms_consent' => $contact->sms_is_opted_in && ! $contact->sms_opted_out_at
+                    ? 'Aceptado'
+                    : 'Sin consentimiento',
+                'last_message_sent_at' => $contact->last_message_sent_at?->format('d/m/Y H:i') ?? 'Nunca',
+                'updated_at' => $contact->updated_at->format('d/m/Y H:i'),
+                'crm_record' => $canManage ? [
+                    'values' => [
+                        'id' => $contact->id,
+                        'record_id' => $contact->id,
+                        'company_id' => $contact->company_id,
+                        'name' => $contact->name,
+                        'phone' => $contact->phone,
+                        'monto' => $contact->monto,
+                        'descuento' => $contact->descuento,
+                        'is_opted_in' => $contact->is_opted_in && ! $contact->opted_out_at,
+                        'consent_source' => $contact->consent_source,
+                        'sms_is_opted_in' => $contact->sms_is_opted_in && ! $contact->sms_opted_out_at,
+                        'sms_consent_source' => $contact->sms_consent_source,
+                    ],
+                    'updateUrl' => route('whatsapp.contacts.update', [
+                        'contact' => $contact,
+                        'company_id' => $contact->company_id,
+                    ]),
+                    'deleteUrl' => route('whatsapp.contacts.destroy', [
+                        'contact' => $contact,
+                        'company_id' => $contact->company_id,
+                    ]),
+                ] : null,
+            ]),
         ]);
     }
 
