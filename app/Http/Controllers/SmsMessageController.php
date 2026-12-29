@@ -17,15 +17,38 @@ class SmsMessageController extends Controller
 
     public function create()
     {
-        $messages = SavedMessage::query()->where('channel', 'sms')->orderBy('name')->get();
+        $request = request();
+        $company = $request->attributes->get('activeCompany');
+        $messages = SavedMessage::query()
+            ->where('channel', 'sms')
+            ->where(function ($query) use ($company, $request) {
+                $query->where('company_id', $company?->id);
+                if ($company && $request->user()->isAdmin()) {
+                    $query->orWhereNull('company_id');
+                }
+            })
+            ->orderBy('name')
+            ->get();
 
         return view('collections.send', [
             'channel' => 'sms',
             'messages' => $messages,
-            'history' => OutboundMessage::query()->where('channel', 'sms')->latest()->limit(30)->get(),
+            'history' => OutboundMessage::query()
+                ->where('channel', 'sms')
+                ->where(function ($query) use ($company) {
+                    $query->where('company_id', $company?->id)
+                        ->orWhere(fn ($legacy) => $legacy
+                            ->whereNull('company_id')
+                            ->whereHas('contact', fn ($contacts) => $contacts->where('company_id', $company?->id)));
+                })
+                ->latest()
+                ->limit(30)
+                ->get(),
             'isConfigured' => $this->isConfigured(),
             'cooldownDays' => (int) config('services.twilio.repeat_cooldown_days'),
-            'settings' => CollectionMessageSetting::query()->firstOrFail(),
+            'settings' => $this->settingsFor($company?->id),
+            'activeCompany' => $company,
+            'canManage' => $request->user()->isAdmin() || $company?->usersCanManageModule('sms'),
         ]);
     }
 
@@ -33,6 +56,7 @@ class SmsMessageController extends Controller
     {
         $validated = $request->validate([
             'draw' => ['nullable', 'integer', 'min:0'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'start' => ['nullable', 'integer', 'min:0'],
             'length' => ['nullable', 'integer', 'min:1', 'max:100'],
             'search' => ['nullable', 'array'],
@@ -41,6 +65,7 @@ class SmsMessageController extends Controller
 
         $cutoff = now()->subDays((int) config('services.twilio.repeat_cooldown_days'));
         $query = WhatsAppContact::query()
+            ->where('company_id', $request->attributes->get('activeCompany')?->id)
             ->select(['id', 'name', 'phone', 'monto', 'descuento', 'sms_is_opted_in', 'sms_opted_out_at', 'last_sms_sent_at'])
             ->withExists(['messages as has_pending_message' => fn ($messages) => $messages
                 ->where('channel', 'sms')
@@ -92,6 +117,7 @@ class SmsMessageController extends Controller
         $validated = $request->validate([
             'contact_ids' => ['required', 'array', 'min:1', 'max:'.self::MAX_RECIPIENTS],
             'contact_ids.*' => ['required', 'integer', 'distinct', 'exists:whatsapp_contacts,id'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'saved_message_id' => ['required', 'integer', 'exists:saved_messages,id'],
             'consent_confirmation' => ['accepted'],
         ]);
@@ -99,16 +125,35 @@ class SmsMessageController extends Controller
         $template = SavedMessage::query()
             ->whereKey($validated['saved_message_id'])
             ->where('channel', 'sms')
+            ->where(function ($query) use ($request) {
+                $company = $request->attributes->get('activeCompany');
+                $query->where('company_id', $company?->id);
+                if ($company && $request->user()->isAdmin()) {
+                    $query->orWhereNull('company_id');
+                }
+            })
             ->first();
 
         if (! $template) {
             throw ValidationException::withMessages(['saved_message_id' => 'Selecciona una plantilla SMS de cobranza.']);
         }
 
-        $queued = DB::transaction(function () use ($validated, $request, $template) {
-            $contacts = WhatsAppContact::query()->whereIn('id', $validated['contact_ids'])->lockForUpdate()->get();
+        $company = $request->attributes->get('activeCompany');
+        $submittedCompanyId = $validated['company_id'] ?? $company?->id;
+        if (! $company || $company->id !== (int) $submittedCompanyId) {
+            throw ValidationException::withMessages([
+                'company_id' => 'Selecciona una empresa antes de preparar el envío.',
+            ]);
+        }
+
+        $queued = DB::transaction(function () use ($validated, $request, $template, $company) {
+            $contacts = WhatsAppContact::query()
+                ->where('company_id', $company->id)
+                ->whereIn('id', $validated['contact_ids'])
+                ->lockForUpdate()
+                ->get();
             $cutoff = now()->subDays((int) config('services.twilio.repeat_cooldown_days'));
-            $settings = CollectionMessageSetting::query()->firstOrFail();
+            $settings = $this->settingsFor($company->id);
             $messages = collect();
 
             foreach ($contacts as $contact) {
@@ -138,6 +183,7 @@ class SmsMessageController extends Controller
                 }
 
                 $messages->push(OutboundMessage::create([
+                    'company_id' => $company->id,
                     'whatsapp_contact_id' => $contact->id,
                     'user_id' => $request->user()->id,
                     'recipient' => $contact->phone,
@@ -154,13 +200,21 @@ class SmsMessageController extends Controller
             SendSmsMessage::dispatch($message->id)->afterCommit();
         }
 
-        return redirect()->route('collections.sms.create')->with('success', "Se agregaron {$queued->count()} SMS a la cola.");
+        return redirect()->route('collections.sms.create', ['company_id' => $company->id])
+            ->with('success', "Se agregaron {$queued->count()} SMS a la cola.");
     }
 
-    public function resetCooldown()
+    public function resetCooldown(Request $request)
     {
-        $resetCount = DB::transaction(function () {
+        $company = $request->attributes->get('activeCompany');
+        if (! $company) {
+            return redirect()->route('collections.sms.create')
+                ->with('warning', 'Selecciona una empresa antes de restablecer el periodo.');
+        }
+
+        $resetCount = DB::transaction(function () use ($company) {
             $contacts = WhatsAppContact::query()
+                ->where('company_id', $company->id)
                 ->whereNotNull('last_sms_sent_at')
                 ->where('sms_is_opted_in', true)
                 ->whereNull('sms_opted_out_at')
@@ -181,7 +235,7 @@ class SmsMessageController extends Controller
             return $contacts->count();
         });
 
-        return redirect()->route('collections.sms.create')
+        return redirect()->route('collections.sms.create', ['company_id' => $company->id])
             ->with('success', "Se restableció el periodo de espera de {$resetCount} contactos SMS. El historial de mensajes se conservó.");
     }
 
@@ -217,5 +271,13 @@ class SmsMessageController extends Controller
         return filled($config['account_sid'])
             && filled($config['auth_token'])
             && (filled($config['from']) || filled($config['messaging_service_sid']));
+    }
+
+    private function settingsFor(?int $companyId): CollectionMessageSetting
+    {
+        return ($companyId
+            ? CollectionMessageSetting::query()->where('company_id', $companyId)->first()
+            : null)
+            ?? CollectionMessageSetting::query()->whereNull('company_id')->firstOrFail();
     }
 }

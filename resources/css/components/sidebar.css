@@ -56,6 +56,15 @@ body.sidebar-collapsed .app-sidebar {
     gap: 2px;
 }
 
+.nav-section-label {
+    padding: 12px 14px 5px;
+    color: var(--text-light);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
 .nav-subitems {
     display: flex;
     flex-direction: column;
@@ -125,6 +134,10 @@ body.sidebar-collapsed .nav-item {
 
 body.sidebar-collapsed .nav-subitems {
     padding-left: 0;
+}
+
+body.sidebar-collapsed .nav-section-label {
+    display: none;
 }
 
 body.sidebar-collapsed .nav-item {

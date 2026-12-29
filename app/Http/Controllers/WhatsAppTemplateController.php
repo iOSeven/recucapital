@@ -9,36 +9,56 @@ use Illuminate\Validation\ValidationException;
 
 class WhatsAppTemplateController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $company = $request->attributes->get('activeCompany');
+        $templates = WhatsAppTemplate::query()->where(function ($query) use ($company, $request) {
+            $query->where('company_id', $company?->id);
+            if ($company && $request->user()->isAdmin()) {
+                $query->orWhereNull('company_id');
+            }
+        });
+
         return view('whatsapp.templates.index', [
-            'templates' => WhatsAppTemplate::query()->orderBy('name')->orderBy('language')->get(),
+            'templates' => $templates->orderBy('name')->orderBy('language')->get(),
+            'activeCompany' => $company,
         ]);
     }
 
     public function store(Request $request)
     {
-        WhatsAppTemplate::create($this->validatedTemplate($request));
+        WhatsAppTemplate::create([
+            ...$this->validatedTemplate($request),
+            'company_id' => $request->attributes->get('activeCompany')?->id,
+        ]);
 
-        return redirect()->route('whatsapp.templates.index')->with('success', 'Plantilla Meta guardada.');
+        return redirect()->route('whatsapp.templates.index', ['company_id' => $request->attributes->get('activeCompany')?->id])->with('success', 'Plantilla Meta guardada.');
     }
 
     public function update(Request $request, WhatsAppTemplate $whatsAppTemplate)
     {
-        $whatsAppTemplate->update($this->validatedTemplate($request, $whatsAppTemplate));
+        $this->ensureTemplateCompany($request, $whatsAppTemplate);
+        $whatsAppTemplate->update([
+            ...$this->validatedTemplate($request, $whatsAppTemplate),
+            'company_id' => $whatsAppTemplate->company_id,
+        ]);
 
-        return redirect()->route('whatsapp.templates.index')->with('success', 'Plantilla Meta actualizada.');
+        return redirect()->route('whatsapp.templates.index', ['company_id' => $request->attributes->get('activeCompany')?->id])->with('success', 'Plantilla Meta actualizada.');
     }
 
-    public function destroy(WhatsAppTemplate $whatsAppTemplate)
+    public function destroy(Request $request, WhatsAppTemplate $whatsAppTemplate)
     {
+        $this->ensureTemplateCompany($request, $whatsAppTemplate);
         $whatsAppTemplate->delete();
 
-        return redirect()->route('whatsapp.templates.index')->with('success', 'Plantilla Meta eliminada.');
+        return redirect()->route('whatsapp.templates.index', ['company_id' => $request->attributes->get('activeCompany')?->id])->with('success', 'Plantilla Meta eliminada.');
     }
 
     private function validatedTemplate(Request $request, ?WhatsAppTemplate $whatsAppTemplate = null): array
     {
+        $companyId = $whatsAppTemplate
+            ? $whatsAppTemplate->company_id
+            : $request->attributes->get('activeCompany')?->id;
         $validated = $request->validate([
             'name' => [
                 'required',
@@ -47,6 +67,7 @@ class WhatsAppTemplateController extends Controller
                 'regex:/^[a-z0-9_]+$/',
                 Rule::unique('whatsapp_templates')
                     ->where(fn ($query) => $query->where('language', $request->input('language')))
+                    ->where(fn ($query) => $query->where('company_id', $companyId))
                     ->ignore($whatsAppTemplate?->id),
             ],
             'language' => ['required', 'string', 'max:16', 'regex:/^[a-z]{2,3}(?:_[A-Z]{2})?$/'],
@@ -95,6 +116,14 @@ class WhatsAppTemplateController extends Controller
             'url_button_label' => $hasUrlButton ? $validated['button_label'] : null,
             'url_button_url' => $hasUrlButton ? $validated['button_url'] : null,
         ];
+    }
+
+    private function ensureTemplateCompany(Request $request, WhatsAppTemplate $template): void
+    {
+        if (! $request->user()->isAdmin()
+            && $template->company_id !== $request->attributes->get('activeCompany')?->id) {
+            abort(404);
+        }
     }
 
     private function validateParameters(array $validated, array $parameters): void

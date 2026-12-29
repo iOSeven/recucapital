@@ -6,11 +6,11 @@
         <div>
             <span class="dashboard-badge">Cobranza inteligente</span>
             <h1>Administración de mensajes</h1>
-            <p>Administra mensajes SMS de cobranza. Las plantillas WhatsApp se registran aparte en <a href="{{ route('whatsapp.templates.index') }}">Plantillas Meta</a>.</p>
+            <p>Empresa: <strong>{{ $activeCompany?->name ?? 'Plantillas generales' }}</strong>. Administra mensajes SMS de cobranza.</p>
         </div>
         <div class="dashboard-actions">
-            <a class="lb-btn lb-btn-outline" href="{{ route('collections.sms.create') }}">Enviar SMS</a>
-            <a class="lb-btn lb-btn-outline" href="{{ route('whatsapp.messages.create') }}">WhatsApp informativo</a>
+            <a class="lb-btn lb-btn-outline" href="{{ route('collections.sms.create', ['company_id' => $activeCompany?->id]) }}">Enviar SMS</a>
+            <a class="lb-btn lb-btn-outline" href="{{ route('whatsapp.messages.create', ['company_id' => $activeCompany?->id]) }}">WhatsApp informativo</a>
         </div>
     </div>
 
@@ -21,8 +21,9 @@
 
     <section class="dashboard-card whatsapp-form-card">
         <h3>Nuevo mensaje guardado</h3>
-        <form method="POST" action="{{ route('collections.messages.store') }}" class="whatsapp-form">
+        <form method="POST" action="{{ route('collections.messages.store', ['company_id' => $activeCompany?->id]) }}" class="whatsapp-form">
             @csrf
+            <input type="hidden" name="company_id" value="{{ $activeCompany?->id }}">
             <input type="hidden" name="channel" value="sms">
             <div class="whatsapp-form-grid">
                 <div>
@@ -44,6 +45,7 @@
         <form method="POST" action="{{ route('collections.messages.settings') }}" class="whatsapp-form">
             @csrf
             @method('PUT')
+            <input type="hidden" name="company_id" value="{{ $activeCompany?->id }}">
             <div class="whatsapp-form-grid">
                 <div><label for="balance_label" class="form-label">Saldo pendiente</label><input class="form-control" id="balance_label" name="balance_label" value="{{ old('balance_label', $settings->balance_label) }}" maxlength="100" required></div>
                 <div><label for="discount_label" class="form-label">Descuento</label><input class="form-control" id="discount_label" name="discount_label" value="{{ old('discount_label', $settings->discount_label) }}" maxlength="100" required></div>
@@ -62,9 +64,10 @@
                     @if($message->append_financial_summary)<span>Incluye resumen financiero</span>@endif
                 </div>
                 @if($message->channel === 'sms')
-                <form method="POST" action="{{ route('collections.messages.update', $message) }}" class="whatsapp-form">
+                <form method="POST" action="{{ route('collections.messages.update', ['savedMessage' => $message, 'company_id' => $activeCompany?->id]) }}" class="whatsapp-form">
                     @csrf
                     @method('PUT')
+                    <input type="hidden" name="company_id" value="{{ $activeCompany?->id }}">
                     <input class="form-control" name="name" maxlength="120" required value="{{ $message->name }}" aria-label="Nombre del mensaje">
                     <textarea class="form-control" name="body" rows="3" maxlength="4096" required aria-label="Texto del mensaje">{{ $message->body }}</textarea>
                     @if($message->channel === 'sms')<p>El resumen financiero se adjunta automáticamente al SMS.</p>@endif
@@ -76,7 +79,7 @@
                     <p>Este texto guardado no se envía. Registra las plantillas aprobadas en <a href="{{ route('whatsapp.templates.index') }}">Plantillas Meta</a>.</p>
                 @endif
                 <div class="dashboard-actions">
-                        <form method="POST" action="{{ route('collections.messages.destroy', $message) }}" onsubmit="return confirm('¿Eliminar este mensaje guardado?')">
+                        <form method="POST" action="{{ route('collections.messages.destroy', ['savedMessage' => $message, 'company_id' => $activeCompany?->id]) }}" onsubmit="return confirm('¿Eliminar este mensaje guardado?')">
                             @csrf
                             @method('DELETE')
                             <button class="lb-btn lb-btn-danger" type="submit">Eliminar</button>

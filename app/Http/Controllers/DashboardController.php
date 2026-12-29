@@ -1,24 +1,24 @@
 <?php
 
 namespace App\Http\Controllers;
-use App\Models\Company;
-use App\Models\Person;
 
+use App\Models\Company;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
-    public function index(Company $company)
+    public function index(Request $request): RedirectResponse
     {
-        $people = Person::where('company_id', $company->id)
-            ->orderByDesc('dias_atraso')
-            ->paginate(50);
+        $company = $request->attributes->get('activeCompany');
+        if (! $company instanceof Company) {
+            return redirect()->route('admin.modules.index')
+                ->with('warning', 'Registra una empresa antes de abrir la cartera.');
+        }
 
-        /*$legacyPeople = Person::where('company_id', $company->id)
-            ->where('is_legacy', true)
-            ->whereDate('legacy_at', '2026-07-02')
-            ->paginate(50);*/
-
-        return view('dashboard.index', compact('company', 'people'));
+        return redirect()->route('personnel.index', [
+            'company' => $company,
+            'company_id' => $company->id,
+        ]);
     }
 }

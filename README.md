@@ -57,7 +57,7 @@ Por defecto, Laravel publica el sitio local en `http://127.0.0.1:8000`. Los mens
 
 ## Cuenta local de pruebas
 
-El proyecto no tiene roles ni permisos asignables por usuario: las pantallas internas están disponibles para cualquier usuario autenticado. La cuenta siguiente es únicamente para desarrollo local y pruebas; no se crea en producción.
+La cuenta siguiente es únicamente para desarrollo local y pruebas; no se crea en producción.
 
 1. En `.env`, configura las variables locales:
 
@@ -75,7 +75,24 @@ El proyecto no tiene roles ni permisos asignables por usuario: las pantallas int
 
 3. Inicia sesión en `/login` con el correo indicado y la contraseña que configuraste en `.env`.
 
-El seeder es repetible: si el correo ya existe, actualiza esa misma cuenta y su contraseña, sin crear duplicados. No lo ejecutes con credenciales débiles ni uses esta cuenta en producción.
+El seeder es repetible: si el correo ya existe, actualiza esa misma cuenta y su contraseña, sin crear duplicados. En local y testing esta cuenta se crea como administradora. No lo ejecutes con credenciales débiles ni uses esta cuenta en producción.
+
+## Roles, empresas y módulos
+
+Consulta la [guía paso a paso de administración de usuarios, empresas y módulos](./docs/administracion-usuarios-empresas-modulos.md) para promover la primera cuenta, asignar usuarios y activar permisos.
+
+- Los registros nuevos reciben el rol de usuario normal. Para promover de forma explícita una cuenta existente, primero créala desde el portal y luego ejecuta en el servidor:
+
+  ```bash
+  php artisan users:make-admin correo@tu-dominio.com
+  ```
+
+  El comando solo modifica usuarios existentes y no cambia contraseñas. Protege el acceso al servidor y no promociones cuentas que no controles.
+- El administrador conserva acceso a todas las empresas (activas o inactivas), módulos y funciones administrativas sin depender de asignaciones.
+- En **Administración → Empresas** (`/admin/companies`) crea, edita, desactiva o elimina empresas sin datos asociados. En **Administración → Usuarios y empresas** (`/admin/users`) administra cuentas, roles, empresas asignadas y módulos autorizados por usuario.
+- En **Administración → Módulos y permisos** (`/admin/modules`) habilita por empresa los módulos contratados y permite o restringe el CRUD de cada módulo. Los módulos nuevos deben registrarse en el catálogo `modules` mediante una migración para aparecer en estos controles.
+- Un usuario normal solo puede acceder a empresas que tenga asignadas y que estén activas. Además, el módulo debe estar habilitado tanto para esa empresa como para ese usuario. El permiso CRUD se configura en el módulo de la empresa; desactivarlo restringe las operaciones de administración, pero puede conservar la consulta o el envío. Los módulos nuevos reciben denegación por defecto para usuarios normales.
+- Los contactos que existían antes de la migración quedan sin empresa asignada para evitar atribuirlos a una cartera equivocada. Un administrador puede filtrarlos como **Sin empresa** y asignarlos desde su ficha. Los nuevos contactos e importaciones quedan asociados a la empresa seleccionada; el mismo teléfono puede pertenecer a carteras distintas.
 
 ## Crear una cuenta de WhatsApp Business Platform
 
@@ -130,7 +147,7 @@ La configuración `WHATSAPP_REPEAT_COOLDOWN_DAYS` debe ser un entero positivo. D
 - Twilio publica tarifas por segmento, y el uso de caracteres acentuados puede aumentar el número de segmentos SMS. Consulta las [tarifas de México](https://www.twilio.com/en-us/sms/pricing/mx) y los [requisitos locales](https://www.twilio.com/en-us/guidelines/mx/sms). Verifica consentimiento, políticas del proveedor y normativa aplicable antes de enviar; la integración no sustituye revisión legal.
 - Los contactos nuevos importados quedan sin consentimiento y no pueden enviarse hasta registrar su autorización. Si el teléfono ya existe, la importación solo actualiza nombre, monto y descuento; no altera consentimiento, bajas ni fecha del último envío. Monto y descuento se almacenan para la gestión del contacto y no se agregan automáticamente al mensaje genérico.
 - No están implementados los webhooks para procesar automáticamente palabras de baja ni para recibir estados de entrega. Una persona operadora debe registrar las bajas en el directorio.
-- Las rutas usan la autenticación existente en la aplicación, pero todavía no hay autorización por roles. Restringe las cuentas que pueden acceder al panel.
+- Asigna los accesos mínimos necesarios, verifica el consentimiento por canal y limita la administración de empresas, módulos y catálogos a usuarios de confianza.
 - Cumple las políticas de WhatsApp y la legislación aplicable sobre consentimiento, privacidad y comunicaciones.
 
 ## Pruebas

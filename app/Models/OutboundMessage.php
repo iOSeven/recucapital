@@ -10,6 +10,7 @@ class OutboundMessage extends Model
     protected $table = 'whatsapp_messages';
 
     protected $fillable = [
+        'company_id',
         'whatsapp_contact_id',
         'user_id',
         'recipient',

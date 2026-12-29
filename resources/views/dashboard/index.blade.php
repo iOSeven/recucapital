@@ -139,14 +139,16 @@
 
             <div class="table-actions">
 
-                <form method="POST" action="{{ route('personnel.sync') }}" class="sync-form">
-                    @csrf
+                @if($canManage)
+                    <form method="POST" action="{{ route('personnel.sync', ['company_id' => $company->id]) }}" class="sync-form">
+                        @csrf
 
-                    <button type="submit" class="lb-btn lb-btn-primary sync-button">
-                        <i class="bi bi-arrow-repeat"></i>
-                        Sincronizar
-                    </button>
-                </form>
+                        <button type="submit" class="lb-btn lb-btn-primary sync-button">
+                            <i class="bi bi-arrow-repeat"></i>
+                            Sincronizar
+                        </button>
+                    </form>
+                @endif
 
                 <a href="#" class="lb-btn lb-btn-outline">
 
@@ -196,7 +198,11 @@
                                     <div class="lb-empty">
                                         <i class="bi bi-database-x"></i>
                                         <h4>Sin datos que mostrar</h4>
-                                        <p>Presiona <strong>Sincronizar</strong> para consultar el microservicio.</p>
+                                        @if($canManage)
+                                            <p>Presiona <strong>Sincronizar</strong> para consultar el microservicio.</p>
+                                        @else
+                                            <p>Solicita al administrador que sincronice la cartera.</p>
+                                        @endif
                                     </div>
                                 </td>
                             </tr>

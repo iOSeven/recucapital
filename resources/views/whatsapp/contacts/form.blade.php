@@ -22,6 +22,16 @@
 
             <div class="whatsapp-form-grid">
                 <div>
+                    <label for="company_id" class="form-label">Empresa de la cartera</label>
+                    <select id="company_id" name="company_id" class="form-select" required>
+                        <option value="">Selecciona una empresa</option>
+                        @foreach($companies as $company)
+                            <option value="{{ $company->id }}" @selected(old('company_id', $contact->company_id ?: $activeCompany?->id) == $company->id)>{{ $company->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('company_id') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                </div>
+                <div>
                     <label for="name" class="form-label">Nombre (opcional)</label>
                     <input id="name" name="name" value="{{ old('name', $contact->name) }}" class="form-control" maxlength="120">
                     @error('name') <div class="whatsapp-error">{{ $message }}</div> @enderror

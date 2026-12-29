@@ -25,6 +25,7 @@ class TestUserSeederTest extends TestCase
         $this->assertDatabaseCount('users', 1);
         $user = User::where('email', 'pruebas@pruebas.com')->firstOrFail();
         $this->assertSame('Usuario de pruebas', $user->name);
+        $this->assertSame('admin', $user->role);
         $this->assertNotNull($user->email_verified_at);
         $this->assertTrue(Hash::check('Local-Test-Password-123!', $user->password));
     }

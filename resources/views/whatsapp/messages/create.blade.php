@@ -38,14 +38,18 @@
         <div class="card-header-row">
             <div>
                 <h3>Nuevo envío</h3>
-                <p>Máximo 100 destinatarios por lote. Se excluyen los enviados durante los últimos {{ $cooldownDays }} días y los que ya están en cola.</p>
+                <p>Empresa seleccionada: <strong>{{ $activeCompany?->name ?? 'Sin empresa seleccionada' }}</strong>. Máximo 100 destinatarios; se excluyen los enviados durante los últimos {{ $cooldownDays }} días y los que ya están en cola.</p>
             </div>
         </div>
+        @unless($activeCompany)
+            <div class="whatsapp-notice whatsapp-notice-warning">Selecciona una empresa en la barra superior para consultar y enviar a sus contactos.</div>
+        @endunless
         <div class="whatsapp-reset-toolbar">
             <p>¿Necesitas repetir una prueba? Restablece el periodo de espera de los contactos WhatsApp con consentimiento vigente y sin mensajes pendientes. El historial se conserva.</p>
             <form method="POST" action="{{ route('whatsapp.messages.reset-cooldown') }}" onsubmit="return confirm('¿Restablecer el periodo de espera de los contactos WhatsApp? El historial no se eliminará.');">
                 @csrf
-                <button type="submit" class="lb-btn lb-btn-outline">Restablecer periodo WhatsApp</button>
+                <input type="hidden" name="company_id" value="{{ $activeCompany?->id }}">
+                <button type="submit" class="lb-btn lb-btn-outline" @disabled(!$activeCompany)>Restablecer periodo WhatsApp</button>
             </form>
         </div>
 
@@ -57,6 +61,7 @@
 
         <form method="POST" action="{{ route('whatsapp.messages.store') }}" class="whatsapp-form" id="whatsapp-message-form">
             @csrf
+            <input type="hidden" name="company_id" value="{{ $activeCompany?->id }}">
             <div>
                 <label for="template_id" class="form-label">Plantilla aprobada en Meta</label>
                 <select id="template_id" name="template_id" class="form-select" required @disabled($approvedTemplates->isEmpty())>
@@ -123,7 +128,7 @@
                 Este canal es para avisos informativos permitidos, no para saldos vencidos, descuentos de liquidación ni cobranza. Para cambiar el contenido debes editar y aprobar una plantilla en Meta y actualizar su registro en Plantillas Meta.
             </div>
 
-            <button type="submit" class="lb-btn lb-btn-primary" @disabled(!$isConfigured || $approvedTemplates->isEmpty())>
+            <button type="submit" class="lb-btn lb-btn-primary" @disabled(!$isConfigured || !$activeCompany || $approvedTemplates->isEmpty())>
                 <i class="bi bi-send"></i> Agregar a la cola
             </button>
         </form>
@@ -175,6 +180,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const selected = new Map();
     const tableElement = $('#whatsapp-contact-table');
     const statusFilter = document.getElementById('contact-status-filter');
+    const companyId = @json($activeCompany?->id);
     const safeText = $.fn.dataTable.render.text();
     const table = tableElement.DataTable({
         processing: true,
@@ -186,6 +192,7 @@ document.addEventListener('DOMContentLoaded', () => {
             url: @json(route('whatsapp.contacts.table')),
             data: (data) => {
                 data.status = statusFilter.value;
+                data.company_id = companyId;
             },
         },
         columns: [

@@ -2,6 +2,114 @@
     align-items: flex-start;
 }
 
+.admin-page {
+    max-width: 1440px;
+}
+
+.admin-company-filter {
+    display: grid;
+    max-width: 520px;
+    gap: 6px;
+    margin-bottom: 20px;
+}
+
+.admin-module-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 16px;
+}
+
+.admin-module-card,
+.admin-user-card {
+    display: grid;
+    gap: 18px;
+    margin: 0;
+}
+
+.admin-module-heading,
+.admin-user-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.admin-module-heading h2,
+.admin-user-heading h2 {
+    margin: 3px 0 6px;
+    font-size: 18px;
+}
+
+.admin-module-heading p,
+.admin-user-heading p,
+.admin-module-card small,
+.admin-user-note {
+    margin: 0;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.admin-module-label {
+    color: #7c0a2a;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.admin-toggle-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    color: #334155;
+    line-height: 1.45;
+}
+
+.admin-toggle-row input {
+    flex: 0 0 auto;
+    margin-top: 3px;
+    accent-color: #7c0a2a;
+}
+
+.admin-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 18px;
+}
+
+.admin-user-assignment {
+    display: grid;
+    gap: 16px;
+}
+
+.admin-user-assignment fieldset {
+    display: grid;
+    gap: 10px;
+    padding: 16px;
+    border: 1px solid rgba(124, 10, 42, .12);
+    border-radius: 12px;
+}
+
+.admin-user-assignment legend {
+    float: none;
+    width: auto;
+    margin: 0;
+    padding: 0 6px;
+    color: #7c0a2a;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.admin-empty-state {
+    text-align: center;
+}
+
+.whatsapp-company-filter {
+    display: grid;
+    width: min(100%, 320px);
+    gap: 5px;
+}
+
 .whatsapp-compose-card,
 .whatsapp-history,
 .whatsapp-form-card,
@@ -306,5 +414,14 @@
 
     .whatsapp-template-parameter {
         grid-template-columns: 1fr;
+    }
+
+    .admin-form-actions .lb-btn {
+        width: 100%;
+    }
+
+    .admin-module-heading,
+    .admin-user-heading {
+        flex-direction: column;
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class Company extends Model
 {
@@ -22,4 +23,33 @@ class Company extends Model
         'token_expires_at' => 'datetime',
         'active' => 'boolean',
     ];
+
+    public function users(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class)->withTimestamps();
+    }
+
+    public function modules(): BelongsToMany
+    {
+        return $this->belongsToMany(Module::class)
+            ->withPivot(['enabled', 'normal_users_can_manage'])
+            ->withTimestamps();
+    }
+
+    public function moduleEnabled(string $slug): bool
+    {
+        return $this->modules()
+            ->where('slug', $slug)
+            ->wherePivot('enabled', true)
+            ->exists();
+    }
+
+    public function usersCanManageModule(string $slug): bool
+    {
+        return $this->modules()
+            ->where('slug', $slug)
+            ->wherePivot('enabled', true)
+            ->wherePivot('normal_users_can_manage', true)
+            ->exists();
+    }
 }

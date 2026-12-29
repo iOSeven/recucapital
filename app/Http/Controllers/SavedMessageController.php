@@ -12,9 +12,19 @@ class SavedMessageController extends Controller
 {
     public function index()
     {
+        $request = request();
+        $company = $request->attributes->get('activeCompany');
+        $messages = SavedMessage::query()->where(function ($query) use ($company, $request) {
+            $query->where('company_id', $company?->id);
+            if ($company && $request->user()->isAdmin()) {
+                $query->orWhereNull('company_id');
+            }
+        });
+
         return view('collections.messages.index', [
-            'messages' => SavedMessage::query()->orderBy('channel')->orderBy('name')->get(),
-            'settings' => CollectionMessageSetting::query()->firstOrFail(),
+            'messages' => $messages->orderBy('channel')->orderBy('name')->get(),
+            'settings' => $this->settingsFor($company?->id),
+            'activeCompany' => $company,
         ]);
     }
 
@@ -24,19 +34,30 @@ class SavedMessageController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'channel' => ['required', Rule::in(['sms'])],
             'body' => ['required', 'string', 'max:4096'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'append_financial_summary' => ['sometimes', 'boolean'],
         ]);
 
+        $company = $request->attributes->get('activeCompany');
+        $submittedCompanyId = $validated['company_id'] ?? $company?->id;
+        if (! $company || $company->id !== (int) $submittedCompanyId) {
+            throw ValidationException::withMessages([
+                'company_id' => 'Selecciona una empresa antes de guardar el mensaje.',
+            ]);
+        }
+
         SavedMessage::create([
             ...$validated,
+            'company_id' => $company->id,
             'append_financial_summary' => true,
         ]);
 
-        return redirect()->route('collections.messages.index')->with('success', 'Mensaje guardado.');
+        return redirect()->route('collections.messages.index', ['company_id' => $company->id])->with('success', 'Mensaje guardado.');
     }
 
     public function update(Request $request, SavedMessage $savedMessage)
     {
+        $this->ensureMessageCompany($request, $savedMessage);
         if ($savedMessage->channel !== 'sms') {
             throw ValidationException::withMessages([
                 'message' => 'Las plantillas de WhatsApp se administran y aprueban en Meta.',
@@ -54,14 +75,15 @@ class SavedMessageController extends Controller
             'append_financial_summary' => true,
         ]);
 
-        return redirect()->route('collections.messages.index')->with('success', 'Mensaje actualizado.');
+        return redirect()->route('collections.messages.index', ['company_id' => $request->attributes->get('activeCompany')?->id])->with('success', 'Mensaje actualizado.');
     }
 
-    public function destroy(SavedMessage $savedMessage)
+    public function destroy(Request $request, SavedMessage $savedMessage)
     {
+        $this->ensureMessageCompany($request, $savedMessage);
         $savedMessage->delete();
 
-        return redirect()->route('collections.messages.index')->with('success', 'Mensaje eliminado.');
+        return redirect()->route('collections.messages.index', ['company_id' => $request->attributes->get('activeCompany')?->id])->with('success', 'Mensaje eliminado.');
     }
 
     public function updateSettings(Request $request)
@@ -70,10 +92,42 @@ class SavedMessageController extends Controller
             'balance_label' => ['required', 'string', 'max:100'],
             'discount_label' => ['required', 'string', 'max:100'],
             'settlement_label' => ['required', 'string', 'max:100'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
         ]);
 
-        CollectionMessageSetting::query()->firstOrFail()->update($validated);
+        $company = $request->attributes->get('activeCompany');
+        $submittedCompanyId = $validated['company_id'] ?? $company?->id;
+        if (! $company || $company->id !== (int) $submittedCompanyId) {
+            throw ValidationException::withMessages([
+                'company_id' => 'Selecciona una empresa antes de guardar las etiquetas.',
+            ]);
+        }
 
-        return redirect()->route('collections.messages.index')->with('success', 'Etiquetas actualizadas.');
+        CollectionMessageSetting::query()->updateOrCreate(
+            ['company_id' => $company->id],
+            [
+                'balance_label' => $validated['balance_label'],
+                'discount_label' => $validated['discount_label'],
+                'settlement_label' => $validated['settlement_label'],
+            ]
+        );
+
+        return redirect()->route('collections.messages.index', ['company_id' => $company->id])->with('success', 'Etiquetas actualizadas.');
+    }
+
+    private function settingsFor(?int $companyId): CollectionMessageSetting
+    {
+        return ($companyId
+            ? CollectionMessageSetting::query()->where('company_id', $companyId)->first()
+            : null)
+            ?? CollectionMessageSetting::query()->whereNull('company_id')->firstOrFail();
+    }
+
+    private function ensureMessageCompany(Request $request, SavedMessage $savedMessage): void
+    {
+        if (! $request->user()->isAdmin()
+            && $savedMessage->company_id !== $request->attributes->get('activeCompany')?->id) {
+            abort(404);
+        }
     }
 }

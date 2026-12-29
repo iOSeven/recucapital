@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class WhatsAppContact extends Model
@@ -10,6 +11,7 @@ class WhatsAppContact extends Model
     protected $table = 'whatsapp_contacts';
 
     protected $fillable = [
+        'company_id',
         'name',
         'phone',
         'monto',
@@ -43,5 +45,10 @@ class WhatsAppContact extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(OutboundMessage::class, 'whatsapp_contact_id');
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
     }
 }

@@ -2,23 +2,27 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use App\Exports\PersonnelExport;
 use App\Jobs\SyncPersonnelJob;
-use App\Models\PersonnelSync;
 use App\Models\Company;
 use App\Models\Person;
+use App\Models\PersonnelSync;
+use Illuminate\Http\Request;
 use Maatwebsite\Excel\Facades\Excel;
 
 class PersonnelController extends Controller
 {
-    public function index(Company $company)
+    public function index(Request $request, Company $company)
     {
         $people = Person::where('company_id', $company->id)
             ->latest()
             ->paginate(50);
 
-        return view('dashboard.index', compact('company', 'people'));
+        return view('dashboard.index', [
+            'company' => $company,
+            'people' => $people,
+            'canManage' => $request->user()->isAdmin() || $company->usersCanManageModule('portfolio'),
+        ]);
     }
 
     /*public function sync(Company $company)
@@ -68,7 +72,7 @@ class PersonnelController extends Controller
         );
     }
 
-    //Provicional
+    // Provicional
     public function sync()
     {
         return back()->with('success', 'Sincronización simulada.');

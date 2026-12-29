@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class SavedMessage extends Model
 {
     protected $fillable = [
+        'company_id',
         'name',
         'channel',
         'body',

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\SendWhatsAppMessage;
+use App\Models\Company;
 use App\Models\WhatsAppContact;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppTemplate;
@@ -18,22 +19,39 @@ class WhatsAppMessageController extends Controller
 
     public function create()
     {
+        $request = request();
+        $company = $request->attributes->get('activeCompany');
+        $templates = WhatsAppTemplate::query()
+            ->where('category', 'UTILITY')
+            ->where('status', 'APPROVED')
+            ->where(function ($query) use ($company, $request) {
+                $query->where('company_id', $company?->id);
+                if ($company && $request->user()->isAdmin()) {
+                    $query->orWhereNull('company_id');
+                }
+            });
         $messages = WhatsAppMessage::query()
             ->where('channel', 'whatsapp')
+            ->where(function ($query) use ($company) {
+                $query->where('company_id', $company?->id)
+                    ->orWhere(fn ($legacy) => $legacy
+                        ->whereNull('company_id')
+                        ->whereHas('contact', fn ($contacts) => $contacts->where('company_id', $company?->id)));
+            })
             ->latest()
             ->limit(20)
             ->get();
 
         return view('whatsapp.messages.create', [
             'messages' => $messages,
-            'approvedTemplates' => WhatsAppTemplate::query()
-                ->where('category', 'UTILITY')
-                ->where('status', 'APPROVED')
-                ->orderBy('name')
-                ->orderBy('language')
-                ->get(),
+            'approvedTemplates' => $templates->orderBy('name')->orderBy('language')->get(),
             'isConfigured' => $this->isConfigured(),
             'cooldownDays' => $this->repeatCooldownDays(),
+            'activeCompany' => $company,
+            'canManage' => $request->user()->isAdmin() || $company?->usersCanManageModule('whatsapp'),
+            'companies' => $request->user()->isAdmin()
+                ? Company::query()->orderBy('name')->get()
+                : $request->user()->companies()->where('companies.active', true)->orderBy('name')->get(),
         ]);
     }
 
@@ -41,6 +59,7 @@ class WhatsAppMessageController extends Controller
     {
         $validated = $request->validate([
             'draw' => ['nullable', 'integer', 'min:0'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'start' => ['nullable', 'integer', 'min:0'],
             'length' => ['nullable', 'integer', 'min:1', 'max:100'],
             'status' => ['nullable', Rule::in([
@@ -61,6 +80,7 @@ class WhatsAppMessageController extends Controller
 
         $cutoff = now()->subDays($this->repeatCooldownDays());
         $query = WhatsAppContact::query()
+            ->where('company_id', $request->attributes->get('activeCompany')?->id)
             ->select([
                 'id',
                 'name',
@@ -156,6 +176,7 @@ class WhatsAppMessageController extends Controller
         $validated = $request->validate([
             'contact_ids' => ['required', 'array', 'min:1', 'max:'.self::MAX_RECIPIENTS],
             'contact_ids.*' => ['required', 'integer', 'distinct', 'exists:whatsapp_contacts,id'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'template_id' => ['required', 'integer', 'exists:whatsapp_templates,id'],
             'body' => ['prohibited'],
             'saved_message_id' => ['prohibited'],
@@ -165,11 +186,25 @@ class WhatsAppMessageController extends Controller
             'consent_confirmation.accepted' => 'Confirma que los destinatarios aceptaron recibir mensajes.',
         ]);
 
-        $messages = DB::transaction(function () use ($validated, $request) {
+        $company = $request->attributes->get('activeCompany');
+        $submittedCompanyId = $validated['company_id'] ?? $company?->id;
+        if (! $company || $company->id !== (int) $submittedCompanyId) {
+            throw ValidationException::withMessages([
+                'company_id' => 'Selecciona una empresa antes de preparar el envío.',
+            ]);
+        }
+
+        $messages = DB::transaction(function () use ($validated, $request, $company) {
             $template = WhatsAppTemplate::query()
                 ->whereKey($validated['template_id'])
                 ->where('category', 'UTILITY')
                 ->where('status', 'APPROVED')
+                ->where(function ($query) use ($company, $request) {
+                    $query->where('company_id', $company->id);
+                    if ($request->user()->isAdmin()) {
+                        $query->orWhereNull('company_id');
+                    }
+                })
                 ->lockForUpdate()
                 ->first();
 
@@ -180,6 +215,7 @@ class WhatsAppMessageController extends Controller
             }
 
             $contacts = WhatsAppContact::query()
+                ->where('company_id', $company->id)
                 ->whereIn('id', $validated['contact_ids'])
                 ->lockForUpdate()
                 ->get();
@@ -202,10 +238,11 @@ class WhatsAppMessageController extends Controller
                 ]);
             }
 
-            return $contacts->map(function (WhatsAppContact $contact) use ($template, $request) {
+            return $contacts->map(function (WhatsAppContact $contact) use ($template, $request, $company) {
                 [$components, $body] = $this->resolveTemplateData($template, $contact);
 
                 return WhatsAppMessage::create([
+                    'company_id' => $company->id,
                     'whatsapp_contact_id' => $contact->id,
                     'user_id' => $request->user()->id,
                     'recipient' => $contact->phone,
@@ -223,14 +260,21 @@ class WhatsAppMessageController extends Controller
             SendWhatsAppMessage::dispatch($message->id)->afterCommit();
         }
 
-        return redirect()->route('whatsapp.messages.create')
+        return redirect()->route('whatsapp.messages.create', ['company_id' => $company->id])
             ->with('success', "Se agregaron {$messages->count()} mensajes a la cola.");
     }
 
-    public function resetCooldown()
+    public function resetCooldown(Request $request)
     {
-        $resetCount = DB::transaction(function () {
+        $company = $request->attributes->get('activeCompany');
+        if (! $company) {
+            return redirect()->route('whatsapp.messages.create')
+                ->with('warning', 'Selecciona una empresa antes de restablecer el periodo.');
+        }
+
+        $resetCount = DB::transaction(function () use ($company) {
             $contacts = WhatsAppContact::query()
+                ->where('company_id', $company->id)
                 ->whereNotNull('last_message_sent_at')
                 ->where('is_opted_in', true)
                 ->whereNull('opted_out_at')
@@ -251,7 +295,7 @@ class WhatsAppMessageController extends Controller
             return $contacts->count();
         });
 
-        return redirect()->route('whatsapp.messages.create')
+        return redirect()->route('whatsapp.messages.create', ['company_id' => $company->id])
             ->with('success', "Se restableció el periodo de espera de {$resetCount} contactos WhatsApp. El historial de mensajes se conservó.");
     }
 

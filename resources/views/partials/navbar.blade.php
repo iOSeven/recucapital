@@ -29,6 +29,21 @@
         @auth
 
             <div class="navbar-user">
+                @if(isset($accessibleCompanies) && $accessibleCompanies->isNotEmpty())
+                    <label class="navbar-company-select">
+                        <span>Empresa</span>
+                        <select id="active-company-selector" aria-label="Seleccionar empresa">
+                            @unless($activeCompany)
+                                <option value="" selected disabled>Selecciona empresa</option>
+                            @endunless
+                            @foreach($accessibleCompanies as $company)
+                                <option value="{{ $company->id }}" @selected($activeCompany?->id === $company->id)>
+                                    {{ $company->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </label>
+                @endif
 
                 <div class="user-avatar">
                     {{ strtoupper(substr(Auth::user()->name, 0, 1)) }}
@@ -36,7 +51,7 @@
 
                 <div class="user-info">
                     <span class="user-name">{{ Auth::user()->name }}</span>
-                    <small>{{ Auth::user()->role ?? 'Usuario' }}</small>
+                    <small>{{ Auth::user()->isAdmin() ? 'Administrador' : 'Usuario' }}</small>
                 </div>
 
                 <div class="user-actions">
@@ -65,3 +80,16 @@
     </div>
 
 </nav>
+
+@auth
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const selector = document.getElementById('active-company-selector');
+    selector?.addEventListener('change', () => {
+        const url = new URL(window.location.href);
+        url.searchParams.set('company_id', selector.value);
+        window.location.assign(url);
+    });
+});
+</script>
+@endauth

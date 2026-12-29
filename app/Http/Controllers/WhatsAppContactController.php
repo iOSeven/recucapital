@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exports\WhatsAppContactsTemplateExport;
 use App\Imports\WhatsAppContactsImport;
+use App\Models\Company;
 use App\Models\WhatsAppContact;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -17,19 +18,36 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class WhatsAppContactController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $contacts = WhatsAppContact::query()
-            ->latest()
-            ->paginate(25);
+        $query = WhatsAppContact::query()->with('company')->latest();
+        $companyFilter = $request->attributes->get('companyFilter');
 
-        return view('whatsapp.contacts.index', compact('contacts'));
+        if ($companyFilter === 'unassigned') {
+            $query->whereNull('company_id');
+        } elseif ($companyFilter !== 'all') {
+            $query->where('company_id', $request->attributes->get('activeCompany')?->id);
+        }
+
+        $contacts = $query->paginate(25)->withQueryString();
+
+        return view('whatsapp.contacts.index', [
+            'contacts' => $contacts,
+            'companies' => $request->user()->isAdmin()
+                ? Company::query()->orderBy('name')->get()
+                : $request->user()->companies()->where('companies.active', true)->orderBy('name')->get(),
+            'activeCompany' => $request->attributes->get('activeCompany'),
+            'companyFilter' => $companyFilter,
+            'canManage' => $request->user()->isAdmin()
+                || $request->attributes->get('activeCompany')?->usersCanManageModule('whatsapp'),
+        ]);
     }
 
     public function import(Request $request)
     {
         $validated = $request->validate([
             'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:10240'],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
         ], [
             'file.mimes' => 'Sube un archivo Excel (.xlsx o .xls) o CSV.',
             'file.max' => 'El archivo no puede superar 10 MB.',
@@ -124,7 +142,16 @@ class WhatsAppContactController extends Controller
             ]);
         }
 
+        $company = $request->attributes->get('activeCompany');
+        $companyId = (int) ($validated['company_id'] ?? $company?->id);
+        if (! $company || $company->id !== $companyId) {
+            throw ValidationException::withMessages([
+                'company_id' => 'Selecciona una empresa antes de importar la cartera.',
+            ]);
+        }
+        $records = array_map(fn (array $record) => ['company_id' => $companyId, ...$record], $records);
         $existingCount = WhatsAppContact::query()
+            ->where('company_id', $companyId)
             ->whereIn('phone', array_column($records, 'phone'))
             ->count();
         $now = now();
@@ -140,7 +167,7 @@ class WhatsAppContactController extends Controller
 
                     WhatsAppContact::upsert(
                         $rows,
-                        ['phone'],
+                        ['company_id', 'phone'],
                         ['name', 'monto', 'descuento', 'updated_at']
                     );
                 }
@@ -153,7 +180,7 @@ class WhatsAppContactController extends Controller
         }
 
         return redirect()->route('whatsapp.contacts.index')
-            ->with('success', count($records).' contactos procesados; '.$existingCount.' existentes actualizados. Los nuevos contactos quedan sin consentimiento y no pueden recibir mensajes hasta que se registre su autorización.');
+            ->with('success', count($records).' contactos procesados para la empresa seleccionada; '.$existingCount.' existentes actualizados. Los nuevos contactos quedan sin consentimiento y no pueden recibir mensajes hasta que se registre su autorización.');
     }
 
     public function template()
@@ -163,11 +190,17 @@ class WhatsAppContactController extends Controller
 
     public function create()
     {
+        $request = request();
+
         return view('whatsapp.contacts.form', [
             'contact' => new WhatsAppContact,
             'formAction' => route('whatsapp.contacts.store'),
             'formMethod' => 'POST',
             'title' => 'Agregar contacto',
+            'companies' => $request->user()->isAdmin()
+                ? Company::query()->orderBy('name')->get()
+                : $request->user()->companies()->where('companies.active', true)->orderBy('name')->get(),
+            'activeCompany' => $request->attributes->get('activeCompany'),
         ]);
     }
 
@@ -177,6 +210,7 @@ class WhatsAppContactController extends Controller
         $isOptedIn = $request->boolean('is_opted_in');
 
         WhatsAppContact::create([
+            'company_id' => $validated['company_id'],
             'name' => $validated['name'] ?? null,
             'phone' => $validated['phone'],
             'monto' => $validated['monto'] ?? null,
@@ -195,16 +229,27 @@ class WhatsAppContactController extends Controller
 
     public function edit(WhatsAppContact $contact)
     {
+        $this->ensureContactCompany(request(), $contact);
+        $request = request();
+
         return view('whatsapp.contacts.form', [
             'contact' => $contact,
             'formAction' => route('whatsapp.contacts.update', $contact),
             'formMethod' => 'PUT',
             'title' => 'Editar contacto',
+            'companies' => $request->user()->isAdmin()
+                ? Company::query()->orderBy('name')->get()
+                : $request->user()->companies()
+                    ->where('companies.active', true)
+                    ->whereKey($contact->company_id)
+                    ->get(),
+            'activeCompany' => $request->attributes->get('activeCompany'),
         ]);
     }
 
     public function update(Request $request, WhatsAppContact $contact)
     {
+        $this->ensureContactCompany($request, $contact);
         $validated = $this->validateContact($request, $contact);
         $isOptedIn = $request->boolean('is_opted_in');
         $wasOptedIn = $contact->is_opted_in;
@@ -212,6 +257,7 @@ class WhatsAppContactController extends Controller
         $wasSmsOptedIn = $contact->sms_is_opted_in;
 
         $contact->update([
+            'company_id' => $validated['company_id'],
             'name' => $validated['name'] ?? null,
             'phone' => $validated['phone'],
             'monto' => $validated['monto'] ?? null,
@@ -230,8 +276,9 @@ class WhatsAppContactController extends Controller
             ->with('success', 'Contacto actualizado correctamente.');
     }
 
-    public function destroy(WhatsAppContact $contact)
+    public function destroy(Request $request, WhatsAppContact $contact)
     {
+        $this->ensureContactCompany($request, $contact);
         $contact->delete();
 
         return redirect()->route('whatsapp.contacts.index')
@@ -240,7 +287,9 @@ class WhatsAppContactController extends Controller
 
     private function validateContact(Request $request, ?WhatsAppContact $contact = null): array
     {
-        return $request->validate([
+        $companyId = $request->input('company_id', $request->attributes->get('activeCompany')?->id);
+        $validated = $request->validate([
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'name' => ['nullable', 'string', 'max:120'],
             'monto' => ['nullable', 'string', 'max:255'],
             'descuento' => ['nullable', 'string', 'regex:/^(?:100(?:\.0{1,2})?|(?:\d{1,2})(?:\.\d{1,2})?)%$/'],
@@ -248,7 +297,9 @@ class WhatsAppContactController extends Controller
                 'required',
                 'string',
                 'regex:/^\+[1-9]\d{7,14}$/',
-                Rule::unique('whatsapp_contacts', 'phone')->ignore($contact),
+                Rule::unique('whatsapp_contacts', 'phone')
+                    ->where(fn ($query) => $query->where('company_id', $companyId))
+                    ->ignore($contact),
             ],
             'is_opted_in' => ['sometimes', 'boolean'],
             'sms_is_opted_in' => ['sometimes', 'boolean'],
@@ -270,5 +321,25 @@ class WhatsAppContactController extends Controller
             'consent_source.required' => 'Indica cómo se registró el consentimiento.',
             'sms_consent_source.required' => 'Indica cómo se registró el consentimiento para SMS.',
         ]);
+
+        $company = $request->attributes->get('activeCompany');
+        $companyId = (int) ($validated['company_id'] ?? $company?->id);
+        if (! $company || $company->id !== $companyId) {
+            throw ValidationException::withMessages([
+                'company_id' => 'Selecciona una empresa antes de guardar el contacto.',
+            ]);
+        }
+
+        $validated['company_id'] = $companyId;
+
+        return $validated;
+    }
+
+    private function ensureContactCompany(Request $request, WhatsAppContact $contact): void
+    {
+        if (! $request->user()->isAdmin()
+            && $contact->company_id !== $request->attributes->get('activeCompany')?->id) {
+            abort(404);
+        }
     }
 }

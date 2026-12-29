@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Exports\WhatsAppContactsTemplateExport;
 use App\Jobs\SendWhatsAppMessage;
-use App\Models\User;
+use App\Models\Company;
 use App\Models\WhatsAppContact;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppTemplate;
@@ -21,9 +21,17 @@ class WhatsAppMessagingTest extends TestCase
 {
     use RefreshDatabase;
 
+    private Company $company;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->company = $this->makeCompany();
+    }
+
     public function test_contact_and_message_screens_render_for_authenticated_users(): void
     {
-        $this->actingAs(User::factory()->create());
+        $this->actingAs($this->makeAdmin());
 
         $this->get(route('whatsapp.contacts.index'))
             ->assertOk()
@@ -46,7 +54,7 @@ class WhatsAppMessagingTest extends TestCase
 
     public function test_template_registry_saves_approved_named_parameters_and_static_url_button(): void
     {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->post(route('whatsapp.templates.store'), [
                 'name' => 'account_notice',
                 'language' => 'es_MX',
@@ -60,7 +68,7 @@ class WhatsAppMessagingTest extends TestCase
                 'button_label' => 'Ver aviso',
                 'button_url' => 'https://example.com/aviso',
             ])
-            ->assertRedirect(route('whatsapp.templates.index'));
+            ->assertRedirect(route('whatsapp.templates.index', ['company_id' => $this->company->id]));
 
         $this->assertDatabaseHas('whatsapp_templates', [
             'name' => 'account_notice',
@@ -80,7 +88,7 @@ class WhatsAppMessagingTest extends TestCase
     public function test_template_registry_can_update_and_delete_entries(): void
     {
         $template = $this->approvedTemplate();
-        $user = User::factory()->create();
+        $user = $this->makeAdmin();
 
         $this->actingAs($user)
             ->put(route('whatsapp.templates.update', $template), [
@@ -90,7 +98,7 @@ class WhatsAppMessagingTest extends TestCase
                 'body_preview' => 'Nuevo aviso.',
                 'parameter_format' => 'none',
             ])
-            ->assertRedirect(route('whatsapp.templates.index'));
+            ->assertRedirect(route('whatsapp.templates.index', ['company_id' => $this->company->id]));
 
         $this->assertDatabaseHas('whatsapp_templates', [
             'id' => $template->id,
@@ -100,14 +108,14 @@ class WhatsAppMessagingTest extends TestCase
         ]);
 
         $this->delete(route('whatsapp.templates.destroy', $template->fresh()))
-            ->assertRedirect(route('whatsapp.templates.index'));
+            ->assertRedirect(route('whatsapp.templates.index', ['company_id' => $this->company->id]));
 
         $this->assertDatabaseMissing('whatsapp_templates', ['id' => $template->id]);
     }
 
     public function test_template_registry_rejects_mismatched_variables_and_unavailable_contact_fields(): void
     {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->from(route('whatsapp.templates.index'))
             ->post(route('whatsapp.templates.store'), [
                 'name' => 'account_notice',
@@ -127,7 +135,7 @@ class WhatsAppMessagingTest extends TestCase
 
     public function test_contact_can_be_created_with_recorded_consent(): void
     {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->post(route('whatsapp.contacts.store'), [
                 'name' => 'Ana Pérez',
                 'phone' => '+5215512345678',
@@ -147,7 +155,7 @@ class WhatsAppMessagingTest extends TestCase
     public function test_excel_upload_creates_contacts_without_consent_and_updates_existing_metadata_only(): void
     {
         $lastMessageSentAt = now()->subDays(10);
-        $existing = WhatsAppContact::create([
+        $existing = $this->makeContact([
             'name' => 'Nombre anterior',
             'phone' => '+5215512345678',
             'monto' => '100 MXN',
@@ -162,7 +170,7 @@ class WhatsAppMessagingTest extends TestCase
             "nombre,telefono,monto,descuento\nAna Pérez,+5215512345678,\"$2,500.50 MXN\",20%\nLuis López,+5215512345679,1800,15%\n"
         );
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->post(route('whatsapp.contacts.import'), ['file' => $csv])
             ->assertRedirect(route('whatsapp.contacts.index'))
             ->assertSessionHas('success');
@@ -194,7 +202,7 @@ class WhatsAppMessagingTest extends TestCase
             "nombre,telefono,monto,descuento\nAna Pérez,no-es-telefono,100,10\n"
         );
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->from(route('whatsapp.contacts.index'))
             ->post(route('whatsapp.contacts.import'), ['file' => $csv])
             ->assertRedirect(route('whatsapp.contacts.index'))
@@ -210,7 +218,7 @@ class WhatsAppMessagingTest extends TestCase
             "nombre,telefono,monto,descuento\nAna Pérez,+5215512345678,100,60\n"
         );
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->from(route('whatsapp.contacts.index'))
             ->post(route('whatsapp.contacts.import'), ['file' => $csv])
             ->assertRedirect(route('whatsapp.contacts.index'))
@@ -224,7 +232,7 @@ class WhatsAppMessagingTest extends TestCase
         $content = Excel::raw(new WhatsAppContactsTemplateExport, ExcelWriter::XLSX);
         $file = UploadedFile::fake()->createWithContent('plantilla.xlsx', $content);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->post(route('whatsapp.contacts.import'), ['file' => $file])
             ->assertRedirect(route('whatsapp.contacts.index'))
             ->assertSessionHas('success');
@@ -239,7 +247,7 @@ class WhatsAppMessagingTest extends TestCase
 
     public function test_opted_in_contact_requires_valid_phone_and_consent_source(): void
     {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->from(route('whatsapp.contacts.create'))
             ->post(route('whatsapp.contacts.store'), [
                 'phone' => '5551234567',
@@ -251,8 +259,8 @@ class WhatsAppMessagingTest extends TestCase
 
     public function test_contact_can_opt_out_and_be_deleted_without_losing_message_history(): void
     {
-        $user = User::factory()->create();
-        $contact = WhatsAppContact::create([
+        $user = $this->makeAdmin();
+        $contact = $this->makeContact([
             'phone' => '+5215512345678',
             'is_opted_in' => true,
             'opted_in_at' => now(),
@@ -297,8 +305,8 @@ class WhatsAppMessagingTest extends TestCase
                 ['name' => 'nombre', 'source' => 'contact_name', 'value' => null],
             ],
         ]);
-        $user = User::factory()->create();
-        $contact = WhatsAppContact::create([
+        $user = $this->makeAdmin();
+        $contact = $this->makeContact([
             'name' => 'Ana',
             'phone' => '+5215512345678',
             'is_opted_in' => true,
@@ -312,7 +320,7 @@ class WhatsAppMessagingTest extends TestCase
                 'template_id' => $template->id,
                 'consent_confirmation' => '1',
             ])
-            ->assertRedirect(route('whatsapp.messages.create'));
+            ->assertRedirect(route('whatsapp.messages.create', ['company_id' => $this->company->id]));
 
         $this->assertDatabaseHas('whatsapp_messages', [
             'whatsapp_contact_id' => $contact->id,
@@ -346,7 +354,7 @@ class WhatsAppMessagingTest extends TestCase
                 ['name' => null, 'source' => 'contact_phone', 'value' => null],
             ],
         ]);
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'name' => 'Ana',
             'phone' => '+5215512345678',
             'is_opted_in' => true,
@@ -354,13 +362,13 @@ class WhatsAppMessagingTest extends TestCase
             'consent_source' => 'Formulario web',
         ]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$contact->id],
                 'template_id' => $template->id,
                 'consent_confirmation' => '1',
             ])
-            ->assertRedirect(route('whatsapp.messages.create'));
+            ->assertRedirect(route('whatsapp.messages.create', ['company_id' => $this->company->id]));
 
         $message = WhatsAppMessage::query()->firstOrFail();
         $this->assertSame('Hola Ana, tu número registrado es +5215512345678.', $message->body);
@@ -381,8 +389,8 @@ class WhatsAppMessagingTest extends TestCase
         Queue::fake();
         $this->configureWhatsApp();
         $template = $this->approvedTemplate();
-        $user = User::factory()->create();
-        $contact = WhatsAppContact::create([
+        $user = $this->makeAdmin();
+        $contact = $this->makeContact([
             'phone' => '+5215512345678',
             'is_opted_in' => false,
             'opted_out_at' => now(),
@@ -407,7 +415,7 @@ class WhatsAppMessagingTest extends TestCase
         Queue::fake();
         $this->configureWhatsApp();
         $template = $this->approvedTemplate(['status' => 'PENDING']);
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'name' => 'Ana',
             'phone' => '+5215512345678',
             'is_opted_in' => true,
@@ -415,7 +423,7 @@ class WhatsAppMessagingTest extends TestCase
             'consent_source' => 'Formulario web',
         ]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->from(route('whatsapp.messages.create'))
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$contact->id],
@@ -431,15 +439,15 @@ class WhatsAppMessagingTest extends TestCase
 
     public function test_contact_datatable_filters_eligible_contacts_and_includes_sent_status(): void
     {
-        $user = User::factory()->create();
-        $eligible = WhatsAppContact::create([
+        $user = $this->makeAdmin();
+        $eligible = $this->makeContact([
             'name' => 'Ana Pérez',
             'phone' => '+5215512345678',
             'is_opted_in' => true,
             'opted_in_at' => now(),
             'consent_source' => 'Formulario web',
         ]);
-        $olderSend = WhatsAppContact::create([
+        $olderSend = $this->makeContact([
             'name' => 'Ana Rodríguez',
             'phone' => '+5215512345680',
             'is_opted_in' => true,
@@ -447,7 +455,7 @@ class WhatsAppMessagingTest extends TestCase
             'consent_source' => 'Formulario web',
             'last_message_sent_at' => now()->subDays(8),
         ]);
-        $recentSend = WhatsAppContact::create([
+        $recentSend = $this->makeContact([
             'name' => 'Ana Torres',
             'phone' => '+5215512345681',
             'is_opted_in' => true,
@@ -455,7 +463,7 @@ class WhatsAppMessagingTest extends TestCase
             'consent_source' => 'Formulario web',
             'last_message_sent_at' => now()->subDays(3),
         ]);
-        $queued = WhatsAppContact::create([
+        $queued = $this->makeContact([
             'name' => 'Ana Vega',
             'phone' => '+5215512345682',
             'is_opted_in' => true,
@@ -468,7 +476,7 @@ class WhatsAppMessagingTest extends TestCase
             'body' => 'Mensaje en cola',
             'status' => 'queued',
         ]);
-        WhatsAppContact::create([
+        $this->makeContact([
             'name' => 'Ana López',
             'phone' => '+5215512345679',
             'is_opted_in' => false,
@@ -503,7 +511,7 @@ class WhatsAppMessagingTest extends TestCase
     public function test_repeat_cooldown_is_configurable(): void
     {
         config(['services.whatsapp.repeat_cooldown_days' => 14]);
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'name' => 'Ana Pérez',
             'phone' => '+5215512345678',
             'is_opted_in' => true,
@@ -512,7 +520,7 @@ class WhatsAppMessagingTest extends TestCase
             'last_message_sent_at' => now()->subDays(8),
         ]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->getJson(route('whatsapp.contacts.table', [
                 'search' => ['value' => 'Ana'],
                 'status' => 'eligible',
@@ -527,14 +535,14 @@ class WhatsAppMessagingTest extends TestCase
         Queue::fake();
         $this->configureWhatsApp();
         $template = $this->approvedTemplate();
-        $recent = WhatsAppContact::create([
+        $recent = $this->makeContact([
             'phone' => '+5215512345678',
             'is_opted_in' => true,
             'opted_in_at' => now(),
             'consent_source' => 'Formulario web',
             'last_message_sent_at' => now()->subDays(3),
         ]);
-        $queued = WhatsAppContact::create([
+        $queued = $this->makeContact([
             'phone' => '+5215512345679',
             'is_opted_in' => true,
             'opted_in_at' => now(),
@@ -547,7 +555,7 @@ class WhatsAppMessagingTest extends TestCase
             'status' => 'queued',
         ]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->from(route('whatsapp.messages.create'))
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$recent->id, $queued->id],
@@ -563,7 +571,7 @@ class WhatsAppMessagingTest extends TestCase
 
     public function test_queued_message_is_cancelled_if_contact_opts_out_before_delivery(): void
     {
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'phone' => '+5215512345678',
             'is_opted_in' => false,
             'opted_out_at' => now(),
@@ -599,7 +607,7 @@ class WhatsAppMessagingTest extends TestCase
             'url_button_label' => 'Ver aviso',
             'url_button_url' => 'https://example.com/aviso',
         ]);
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'name' => 'Ana',
             'phone' => '+5215512345678',
             'is_opted_in' => true,
@@ -653,7 +661,7 @@ class WhatsAppMessagingTest extends TestCase
 
     public function test_job_does_not_send_queued_messages_without_saved_template_metadata(): void
     {
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'phone' => '+5215512345678',
             'is_opted_in' => true,
             'opted_in_at' => now(),

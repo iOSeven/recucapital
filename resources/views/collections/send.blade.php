@@ -17,11 +17,13 @@
         <div>
             <span class="dashboard-badge">Cobranza inteligente · SMS</span>
             <h1>Enviar SMS de cobranza</h1>
-            <p>Elige una plantilla guardada y hasta 100 contactos con consentimiento SMS.</p>
+            <p>Empresa seleccionada: <strong>{{ $activeCompany?->name ?? 'Sin empresa seleccionada' }}</strong>. Elige una plantilla y hasta 100 contactos con consentimiento SMS.</p>
         </div>
         <div class="dashboard-actions">
-            <a href="{{ route('collections.messages.index') }}" class="lb-btn lb-btn-outline">Administrar mensajes</a>
-            <a href="{{ route('whatsapp.messages.create') }}" class="lb-btn lb-btn-outline">Enviar WhatsApp informativo</a>
+            @if($canManage)
+                <a href="{{ route('collections.messages.index', ['company_id' => $activeCompany?->id]) }}" class="lb-btn lb-btn-outline">Administrar mensajes</a>
+            @endif
+            <a href="{{ route('whatsapp.messages.create', ['company_id' => $activeCompany?->id]) }}" class="lb-btn lb-btn-outline">Enviar WhatsApp informativo</a>
         </div>
     </div>
     @if(session('success')) <div class="lb-alert success">{{ session('success') }}</div> @endif
@@ -30,6 +32,9 @@
     @unless($isConfigured)
         <div class="whatsapp-notice whatsapp-notice-warning"><strong>Twilio no está configurado.</strong> Agrega las credenciales y el remitente al archivo .env.</div>
     @endunless
+    @unless($activeCompany)
+        <div class="whatsapp-notice whatsapp-notice-warning">Selecciona una empresa en la barra superior para consultar y enviar a su cartera.</div>
+    @endunless
 
     <section class="dashboard-card whatsapp-compose-card">
         <p>Solo se seleccionan contactos con consentimiento SMS vigente, sin otro SMS en cola y fuera del periodo de espera de {{ $cooldownDays }} días. En México los mensajes con acentos pueden ocupar más segmentos y generar mayor costo.</p>
@@ -37,11 +42,13 @@
             <p>¿Necesitas repetir una prueba? Restablece el periodo de espera de los contactos SMS con consentimiento vigente y sin mensajes pendientes. El historial se conserva.</p>
             <form method="POST" action="{{ route('collections.sms.reset-cooldown') }}" onsubmit="return confirm('¿Restablecer el periodo de espera de los contactos SMS? El historial no se eliminará.');">
                 @csrf
-                <button type="submit" class="lb-btn lb-btn-outline">Restablecer periodo SMS</button>
+                <input type="hidden" name="company_id" value="{{ $activeCompany?->id }}">
+                <button type="submit" class="lb-btn lb-btn-outline" @disabled(!$activeCompany)>Restablecer periodo SMS</button>
             </form>
         </div>
         <form method="POST" action="{{ route('collections.sms.store') }}" id="sms-message-form" class="whatsapp-form">
             @csrf
+            <input type="hidden" name="company_id" value="{{ $activeCompany?->id }}">
             <div>
                 <label class="form-label" for="saved_message_id">Plantilla SMS</label>
                 <select class="form-select" name="saved_message_id" id="saved_message_id" required>
@@ -68,7 +75,7 @@
                 <input type="checkbox" name="consent_confirmation" value="1" required @checked(old('consent_confirmation'))>
                 <span>Confirmo que las personas seleccionadas otorgaron consentimiento explícito para SMS y que el contenido cumple las leyes aplicables.</span>
             </label>
-            <button class="lb-btn lb-btn-primary" type="submit" @disabled(!$isConfigured || $messages->isEmpty())>Agregar SMS a la cola</button>
+            <button class="lb-btn lb-btn-primary" type="submit" @disabled(!$isConfigured || !$activeCompany || $messages->isEmpty())>Agregar SMS a la cola</button>
         </form>
     </section>
     <section class="dashboard-card table-card">
@@ -94,11 +101,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const selected = new Map();
     const tableElement = $('#sms-contact-table');
     const safeText = $.fn.dataTable.render.text();
+    const companyId = @json($activeCompany?->id);
     const table = tableElement.DataTable({
         processing: true,
         serverSide: true,
         pageLength: 100,
-        ajax: @json(route('collections.sms.contacts')),
+        ajax: {
+            url: @json(route('collections.sms.contacts')),
+            data: (data) => { data.company_id = companyId; },
+        },
         columns: [
             {data: 'id', orderable: false, searchable: false, render: (id, type) => type === 'display' ? `<input type="checkbox" class="sms-contact-checkbox" value="${Number(id)}" ${selected.has(Number(id)) ? 'checked' : ''}>` : id},
             {data: 'name', render: (value, type) => safeText.display(value || '—', type)},

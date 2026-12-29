@@ -6,9 +6,9 @@
         <div>
             <span class="dashboard-badge">WhatsApp Cloud API</span>
             <h1>Plantillas Meta</h1>
-            <p>Registra en el portal las plantillas Utility que ya creaste y aprobaste en WhatsApp Manager.</p>
+            <p>Empresa: <strong>{{ $activeCompany?->name ?? 'Plantillas generales' }}</strong>. Registra plantillas Utility creadas y aprobadas en WhatsApp Manager.</p>
         </div>
-        <a href="{{ route('whatsapp.messages.create') }}" class="lb-btn lb-btn-outline">Ir a envío WhatsApp</a>
+        <a href="{{ route('whatsapp.messages.create', ['company_id' => $activeCompany?->id]) }}" class="lb-btn lb-btn-outline">Ir a envío WhatsApp</a>
     </div>
 
     @if(session('success')) <div class="lb-alert success">{{ session('success') }}</div> @endif
@@ -22,8 +22,9 @@
 
     <section class="dashboard-card whatsapp-form-card">
         <h3>Registrar plantilla</h3>
-        <form method="POST" action="{{ route('whatsapp.templates.store') }}" class="whatsapp-form" data-template-form>
+        <form method="POST" action="{{ route('whatsapp.templates.store', ['company_id' => $activeCompany?->id]) }}" class="whatsapp-form" data-template-form>
             @csrf
+            <input type="hidden" name="company_id" value="{{ $activeCompany?->id }}">
             <div class="whatsapp-form-grid">
                 <div>
                     <label class="form-label" for="new-template-name">Nombre exacto en Meta</label>
@@ -107,9 +108,10 @@
                         <span class="whatsapp-status status-queued">No disponible para envío</span>
                     @endif
                 </div>
-                <form method="POST" action="{{ route('whatsapp.templates.update', $template) }}" class="whatsapp-form" data-template-form>
+                <form method="POST" action="{{ route('whatsapp.templates.update', ['whatsAppTemplate' => $template, 'company_id' => $activeCompany?->id]) }}" class="whatsapp-form" data-template-form>
                     @csrf
                     @method('PUT')
+                    <input type="hidden" name="company_id" value="{{ $activeCompany?->id }}">
                     <div class="whatsapp-form-grid">
                         <div>
                             <label class="form-label">Nombre exacto en Meta</label>
@@ -178,7 +180,7 @@
                         <button class="lb-btn lb-btn-primary" type="submit">Actualizar plantilla</button>
                     </div>
                 </form>
-                <form method="POST" action="{{ route('whatsapp.templates.destroy', $template) }}" onsubmit="return confirm('¿Eliminar esta plantilla del registro local? No se elimina en Meta ni del historial de envíos.');">
+                <form method="POST" action="{{ route('whatsapp.templates.destroy', ['whatsAppTemplate' => $template, 'company_id' => $activeCompany?->id]) }}" onsubmit="return confirm('¿Eliminar esta plantilla del registro local? No se elimina en Meta ni del historial de envíos.');">
                     @csrf
                     @method('DELETE')
                     <button class="lb-btn lb-btn-danger" type="submit">Eliminar registro</button>

@@ -24,7 +24,7 @@ class UserSeeder extends Seeder
             throw new RuntimeException('Configura TEST_USER_EMAIL y TEST_USER_PASSWORD en .env antes de crear la cuenta de pruebas.');
         }
 
-        User::updateOrCreate(
+        $user = User::updateOrCreate(
             ['email' => $email],
             [
                 'name' => 'Usuario de pruebas',
@@ -32,6 +32,7 @@ class UserSeeder extends Seeder
                 'password' => Hash::make($password),
             ]
         );
+        $user->forceFill(['role' => 'admin'])->save();
 
         $this->command?->info("Cuenta de pruebas lista: {$email}");
     }

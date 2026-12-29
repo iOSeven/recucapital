@@ -3,10 +3,9 @@
 namespace Tests\Feature;
 
 use App\Jobs\SendSmsMessage;
+use App\Models\Company;
 use App\Models\OutboundMessage;
 use App\Models\SavedMessage;
-use App\Models\User;
-use App\Models\WhatsAppContact;
 use App\Services\Integrations\TwilioSms;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -17,13 +16,21 @@ class CollectionMessagingTest extends TestCase
 {
     use RefreshDatabase;
 
+    private Company $company;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->company = $this->makeCompany();
+    }
+
     public function test_collection_pages_render_with_channel_separation(): void
     {
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->get(route('collections.messages.index'))
             ->assertOk()
             ->assertSee('Administración de mensajes')
-            ->assertSee('Las plantillas WhatsApp se registran aparte en');
+            ->assertSee('El contenido de WhatsApp se administra en Meta.');
 
         $this->get(route('collections.sms.create'))
             ->assertOk()
@@ -32,7 +39,7 @@ class CollectionMessagingTest extends TestCase
 
     public function test_saved_messages_are_channel_specific_and_collection_labels_are_editable(): void
     {
-        $user = User::factory()->create();
+        $user = $this->makeAdmin();
 
         $this->actingAs($user)
             ->post(route('collections.messages.store'), [
@@ -41,7 +48,7 @@ class CollectionMessagingTest extends TestCase
                 'body' => 'Hola, revisa tu cuenta.',
                 'append_financial_summary' => '1',
             ])
-            ->assertRedirect(route('collections.messages.index'));
+            ->assertRedirect(route('collections.messages.index', ['company_id' => $this->company->id]));
 
         $this->assertDatabaseHas('saved_messages', [
             'name' => 'Aviso con resumen',
@@ -53,10 +60,10 @@ class CollectionMessagingTest extends TestCase
             'balance_label' => 'Principal:',
             'discount_label' => 'Beneficio:',
             'settlement_label' => 'Total:',
-        ])->assertRedirect(route('collections.messages.index'));
+        ])->assertRedirect(route('collections.messages.index', ['company_id' => $this->company->id]));
 
         $this->assertDatabaseHas('collection_message_settings', [
-            'id' => 1,
+            'company_id' => $this->company->id,
             'balance_label' => 'Principal:',
             'discount_label' => 'Beneficio:',
             'settlement_label' => 'Total:',
@@ -65,14 +72,14 @@ class CollectionMessagingTest extends TestCase
 
     public function test_whatsapp_cooldown_reset_preserves_history_and_does_not_affect_sms_or_pending_contacts(): void
     {
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'phone' => '+523337833328',
             'is_opted_in' => true,
             'last_message_sent_at' => now(),
             'sms_is_opted_in' => true,
             'last_sms_sent_at' => now(),
         ]);
-        $pendingContact = WhatsAppContact::create([
+        $pendingContact = $this->makeContact([
             'phone' => '+523337833329',
             'is_opted_in' => true,
             'last_message_sent_at' => now(),
@@ -99,9 +106,9 @@ class CollectionMessagingTest extends TestCase
             'status' => 'queued',
         ]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->post(route('whatsapp.messages.reset-cooldown'))
-            ->assertRedirect(route('whatsapp.messages.create'))
+            ->assertRedirect(route('whatsapp.messages.create', ['company_id' => $this->company->id]))
             ->assertSessionHas('success');
 
         $this->assertNull($contact->fresh()->last_message_sent_at);
@@ -112,14 +119,14 @@ class CollectionMessagingTest extends TestCase
 
     public function test_sms_cooldown_reset_preserves_history_and_does_not_affect_whatsapp_or_pending_contacts(): void
     {
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'phone' => '+523337833328',
             'is_opted_in' => true,
             'last_message_sent_at' => now(),
             'sms_is_opted_in' => true,
             'last_sms_sent_at' => now(),
         ]);
-        $pendingContact = WhatsAppContact::create([
+        $pendingContact = $this->makeContact([
             'phone' => '+523337833329',
             'sms_is_opted_in' => true,
             'last_sms_sent_at' => now(),
@@ -146,9 +153,9 @@ class CollectionMessagingTest extends TestCase
             'status' => 'queued',
         ]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->post(route('collections.sms.reset-cooldown'))
-            ->assertRedirect(route('collections.sms.create'))
+            ->assertRedirect(route('collections.sms.create', ['company_id' => $this->company->id]))
             ->assertSessionHas('success');
 
         $this->assertNull($contact->fresh()->last_sms_sent_at);
@@ -167,7 +174,7 @@ class CollectionMessagingTest extends TestCase
             'services.twilio.messaging_service_sid' => null,
             'services.twilio.repeat_cooldown_days' => 7,
         ]);
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'name' => 'Ana',
             'phone' => '+523337833328',
             'monto' => '3379.37',
@@ -182,7 +189,7 @@ class CollectionMessagingTest extends TestCase
             'body' => 'Hola Ana.',
             'append_financial_summary' => true,
         ]);
-        $user = User::factory()->create();
+        $user = $this->makeAdmin();
 
         $this->actingAs($user)
             ->post(route('collections.sms.store'), [
@@ -190,7 +197,7 @@ class CollectionMessagingTest extends TestCase
                 'saved_message_id' => $template->id,
                 'consent_confirmation' => '1',
             ])
-            ->assertRedirect(route('collections.sms.create'));
+            ->assertRedirect(route('collections.sms.create', ['company_id' => $this->company->id]));
 
         $this->assertDatabaseHas('whatsapp_messages', [
             'whatsapp_contact_id' => $contact->id,
@@ -211,7 +218,7 @@ class CollectionMessagingTest extends TestCase
             'services.whatsapp.phone_number_id' => '123456',
             'services.whatsapp.graph_api_version' => 'v25.0',
         ]);
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'phone' => '+523337833328',
             'is_opted_in' => true,
         ]);
@@ -222,7 +229,7 @@ class CollectionMessagingTest extends TestCase
             'append_financial_summary' => true,
         ]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->from(route('whatsapp.messages.create'))
             ->post(route('whatsapp.messages.store'), [
                 'contact_ids' => [$contact->id],
@@ -246,7 +253,7 @@ class CollectionMessagingTest extends TestCase
             'services.twilio.from' => '+15005550006',
             'services.twilio.repeat_cooldown_days' => 7,
         ]);
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'phone' => '+523337833328',
             'monto' => '3,379.37',
             'descuento' => '60%',
@@ -260,7 +267,7 @@ class CollectionMessagingTest extends TestCase
             'append_financial_summary' => true,
         ]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->from(route('collections.sms.create'))
             ->post(route('collections.sms.store'), [
                 'contact_ids' => [$contact->id],
@@ -283,7 +290,7 @@ class CollectionMessagingTest extends TestCase
             'services.twilio.from' => '+15005550006',
             'services.twilio.repeat_cooldown_days' => 7,
         ]);
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'phone' => '+523337833328',
             'monto' => '$3,379.37',
             'descuento' => '60%',
@@ -297,7 +304,7 @@ class CollectionMessagingTest extends TestCase
             'append_financial_summary' => true,
         ]);
 
-        $this->actingAs(User::factory()->create())
+        $this->actingAs($this->makeAdmin())
             ->from(route('collections.sms.create'))
             ->post(route('collections.sms.store'), [
                 'contact_ids' => [$contact->id],
@@ -313,7 +320,7 @@ class CollectionMessagingTest extends TestCase
 
     public function test_sms_job_uses_twilio_adapter_and_saves_provider_sid(): void
     {
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'phone' => '+523337833328',
             'sms_is_opted_in' => true,
         ]);
@@ -343,7 +350,7 @@ class CollectionMessagingTest extends TestCase
     public function test_signed_twilio_stop_webhook_revokes_sms_consent_only(): void
     {
         config(['services.twilio.auth_token' => 'test-auth']);
-        $contact = WhatsAppContact::create([
+        $contact = $this->makeContact([
             'phone' => '+523337833328',
             'is_opted_in' => true,
             'sms_is_opted_in' => true,

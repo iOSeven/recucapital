@@ -1,5 +1,8 @@
 <?php
 
+use App\Http\Controllers\Admin\CompanyController;
+use App\Http\Controllers\Admin\ModuleAccessController;
+use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PersonnelController;
@@ -19,11 +22,7 @@ Route::prefix('webhooks/twilio')->name('webhooks.twilio.')->group(function () {
     Route::post('/status', [TwilioWebhookController::class, 'status'])->name('status');
 });
 
-Route::middleware(['auth', 'verified'])->group(function () {
-    // Dashboard route
-    Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
-
-});
+Route::middleware(['auth', 'verified'])->group(function () {});
 
 Route::middleware('auth')->group(function () {
     // Profile routes
@@ -31,54 +30,57 @@ Route::middleware('auth')->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
-    // Personnel routes
-    Route::get('/dashboard/company/{company}', [PersonnelController::class, 'index'])
-        ->name('personnel.index');
-    // Route::post('/dashboard/company/{company}/sync', [PersonnelController::class, 'sync'])
-    //  ->name('personnel.sync');
-    Route::get('/dashboard/company/{company}/export', [PersonnelController::class, 'export'])
-        ->name('personnel.export');
+    Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
+        Route::resource('companies', CompanyController::class)->except('show');
+        Route::resource('users', UserController::class)->except('show');
+        Route::get('/modules', [ModuleAccessController::class, 'index'])->name('modules.index');
+        Route::put('/modules/{company}', [ModuleAccessController::class, 'update'])->name('modules.update');
+    });
 
-    // Provicional
-    Route::post('/dashboard/personnel/sync', [PersonnelController::class, 'sync'])
-        ->name('personnel.sync');
+    Route::middleware('company.context')->group(function () {
+        Route::get('/dashboard', [DashboardController::class, 'index'])
+            ->middleware(['verified', 'module:portfolio'])
+            ->name('dashboard');
+        Route::get('/dashboard/company/{company}', [PersonnelController::class, 'index'])
+            ->middleware('module:portfolio')
+            ->name('personnel.index');
+        Route::get('/dashboard/company/{company}/export', [PersonnelController::class, 'export'])
+            ->middleware('module:portfolio')
+            ->name('personnel.export');
+        Route::post('/dashboard/personnel/sync', [PersonnelController::class, 'sync'])
+            ->middleware(['module:portfolio', 'module.manage:portfolio'])
+            ->name('personnel.sync');
 
-    Route::get('/whatsapp/contacts/template', [WhatsAppContactController::class, 'template'])
-        ->name('whatsapp.contacts.template');
-    Route::post('/whatsapp/contacts/import', [WhatsAppContactController::class, 'import'])
-        ->middleware('throttle:10,1')
-        ->name('whatsapp.contacts.import');
-    Route::resource('whatsapp/contacts', WhatsAppContactController::class)
-        ->except('show')
-        ->names('whatsapp.contacts');
-    Route::get('/whatsapp/plantillas', [WhatsAppTemplateController::class, 'index'])
-        ->name('whatsapp.templates.index');
-    Route::post('/whatsapp/plantillas', [WhatsAppTemplateController::class, 'store'])
-        ->name('whatsapp.templates.store');
-    Route::put('/whatsapp/plantillas/{whatsAppTemplate}', [WhatsAppTemplateController::class, 'update'])
-        ->name('whatsapp.templates.update');
-    Route::delete('/whatsapp/plantillas/{whatsAppTemplate}', [WhatsAppTemplateController::class, 'destroy'])
-        ->name('whatsapp.templates.destroy');
-    Route::get('/whatsapp/messages', [WhatsAppMessageController::class, 'create'])
-        ->name('whatsapp.messages.create');
-    Route::get('/whatsapp/contact-table', [WhatsAppMessageController::class, 'tableContacts'])
-        ->name('whatsapp.contacts.table');
-    Route::post('/whatsapp/messages/reset-cooldown', [WhatsAppMessageController::class, 'resetCooldown'])
-        ->name('whatsapp.messages.reset-cooldown');
-    Route::post('/whatsapp/messages', [WhatsAppMessageController::class, 'store'])
-        ->middleware('throttle:10,1')
-        ->name('whatsapp.messages.store');
+        Route::middleware('module:whatsapp')->group(function () {
+            Route::get('/whatsapp/contacts', [WhatsAppContactController::class, 'index'])->name('whatsapp.contacts.index');
+            Route::get('/whatsapp/contact-table', [WhatsAppMessageController::class, 'tableContacts'])->name('whatsapp.contacts.table');
+            Route::get('/whatsapp/contacts/create', [WhatsAppContactController::class, 'create'])->middleware('module.manage:whatsapp')->name('whatsapp.contacts.create');
+            Route::post('/whatsapp/contacts', [WhatsAppContactController::class, 'store'])->middleware('module.manage:whatsapp')->name('whatsapp.contacts.store');
+            Route::get('/whatsapp/contacts/template', [WhatsAppContactController::class, 'template'])->middleware('module.manage:whatsapp')->name('whatsapp.contacts.template');
+            Route::post('/whatsapp/contacts/import', [WhatsAppContactController::class, 'import'])->middleware(['module.manage:whatsapp', 'throttle:10,1'])->name('whatsapp.contacts.import');
+            Route::get('/whatsapp/contacts/{contact}/edit', [WhatsAppContactController::class, 'edit'])->middleware('module.manage:whatsapp')->name('whatsapp.contacts.edit');
+            Route::put('/whatsapp/contacts/{contact}', [WhatsAppContactController::class, 'update'])->middleware('module.manage:whatsapp')->name('whatsapp.contacts.update');
+            Route::delete('/whatsapp/contacts/{contact}', [WhatsAppContactController::class, 'destroy'])->middleware('module.manage:whatsapp')->name('whatsapp.contacts.destroy');
+            Route::get('/whatsapp/plantillas', [WhatsAppTemplateController::class, 'index'])->middleware('module.manage:whatsapp')->name('whatsapp.templates.index');
+            Route::post('/whatsapp/plantillas', [WhatsAppTemplateController::class, 'store'])->middleware('module.manage:whatsapp')->name('whatsapp.templates.store');
+            Route::put('/whatsapp/plantillas/{whatsAppTemplate}', [WhatsAppTemplateController::class, 'update'])->middleware('module.manage:whatsapp')->name('whatsapp.templates.update');
+            Route::delete('/whatsapp/plantillas/{whatsAppTemplate}', [WhatsAppTemplateController::class, 'destroy'])->middleware('module.manage:whatsapp')->name('whatsapp.templates.destroy');
+            Route::get('/whatsapp/messages', [WhatsAppMessageController::class, 'create'])->name('whatsapp.messages.create');
+            Route::post('/whatsapp/messages/reset-cooldown', [WhatsAppMessageController::class, 'resetCooldown'])->name('whatsapp.messages.reset-cooldown');
+            Route::post('/whatsapp/messages', [WhatsAppMessageController::class, 'store'])->middleware('throttle:10,1')->name('whatsapp.messages.store');
+        });
 
-    Route::prefix('cobranza-inteligente')->name('collections.')->group(function () {
-        Route::get('/mensajes', [SavedMessageController::class, 'index'])->name('messages.index');
-        Route::post('/mensajes', [SavedMessageController::class, 'store'])->name('messages.store');
-        Route::put('/mensajes/{savedMessage}', [SavedMessageController::class, 'update'])->name('messages.update');
-        Route::delete('/mensajes/{savedMessage}', [SavedMessageController::class, 'destroy'])->name('messages.destroy');
-        Route::put('/configuracion', [SavedMessageController::class, 'updateSettings'])->name('messages.settings');
-        Route::get('/sms', [SmsMessageController::class, 'create'])->name('sms.create');
-        Route::get('/sms/contactos', [SmsMessageController::class, 'tableContacts'])->name('sms.contacts');
-        Route::post('/sms/reset-cooldown', [SmsMessageController::class, 'resetCooldown'])->name('sms.reset-cooldown');
-        Route::post('/sms', [SmsMessageController::class, 'store'])->middleware('throttle:10,1')->name('sms.store');
+        Route::prefix('cobranza-inteligente')->name('collections.')->middleware('module:sms')->group(function () {
+            Route::get('/mensajes', [SavedMessageController::class, 'index'])->middleware('module.manage:sms')->name('messages.index');
+            Route::post('/mensajes', [SavedMessageController::class, 'store'])->middleware('module.manage:sms')->name('messages.store');
+            Route::put('/mensajes/{savedMessage}', [SavedMessageController::class, 'update'])->middleware('module.manage:sms')->name('messages.update');
+            Route::delete('/mensajes/{savedMessage}', [SavedMessageController::class, 'destroy'])->middleware('module.manage:sms')->name('messages.destroy');
+            Route::put('/configuracion', [SavedMessageController::class, 'updateSettings'])->middleware('module.manage:sms')->name('messages.settings');
+            Route::get('/sms', [SmsMessageController::class, 'create'])->name('sms.create');
+            Route::get('/sms/contactos', [SmsMessageController::class, 'tableContacts'])->name('sms.contacts');
+            Route::post('/sms/reset-cooldown', [SmsMessageController::class, 'resetCooldown'])->name('sms.reset-cooldown');
+            Route::post('/sms', [SmsMessageController::class, 'store'])->middleware('throttle:10,1')->name('sms.store');
+        });
     });
 });
 
