@@ -39,7 +39,7 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('company.context')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])
-            ->middleware(['verified', 'module:portfolio'])
+            ->middleware('verified')
             ->name('dashboard');
         Route::get('/dashboard/company/{company}', [PersonnelController::class, 'index'])
             ->middleware('module:portfolio')

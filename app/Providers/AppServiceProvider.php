@@ -41,7 +41,14 @@ class AppServiceProvider extends ServiceProvider
             }
 
             $moduleAccess = $activeCompany
-                ? $activeCompany->modules()->get()->keyBy('slug')
+                ? $activeCompany->modules()
+                    ->wherePivot('enabled', true)
+                    ->where(function ($query) {
+                        $query->whereNull('company_module.valid_until')
+                            ->orWhere('company_module.valid_until', '>=', today()->toDateString());
+                    })
+                    ->get()
+                    ->keyBy('slug')
                 : collect();
             $userModuleAccess = $user->modules()->get()->keyBy('slug');
 

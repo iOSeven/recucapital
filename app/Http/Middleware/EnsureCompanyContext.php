@@ -45,7 +45,7 @@ class EnsureCompanyContext
 
         $company ??= (clone $companies)->orderBy('name')->first();
 
-        if (! $company && ! $user->isAdmin()) {
+        if (! $company && ! $user->isAdmin() && ! $request->routeIs('dashboard')) {
             abort(403, 'Tu usuario aún no tiene empresas asignadas. Contacta al administrador.');
         }
 

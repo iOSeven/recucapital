@@ -6,7 +6,7 @@
         <div>
             <span class="dashboard-badge">Administración</span>
             <h1>Módulos y permisos</h1>
-            <p>Activa las funcionalidades contratadas para cada empresa, define su vigencia y controla si sus usuarios pueden administrar catálogos.</p>
+            <p>Activa las funcionalidades contratadas para cada empresa y define su vigencia. Después, autoriza cada módulo en la ficha del usuario desde “Usuarios y empresas”.</p>
         </div>
         <a href="{{ route('admin.users.index') }}" class="lb-btn lb-btn-outline">Usuarios y empresas</a>
     </div>

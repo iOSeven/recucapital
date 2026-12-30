@@ -82,12 +82,21 @@ class AdminManagementTest extends TestCase
         $this->actingAs($user)
             ->get(route('whatsapp.messages.create', ['company_id' => $company->id]))
             ->assertForbidden();
+        $this->get(route('dashboard', ['company_id' => $company->id]))
+            ->assertOk()
+            ->assertDontSee('WhatsApp informativo');
 
         $user->modules()->attach($whatsapp->id, ['enabled' => true]);
         $this->get(route('whatsapp.messages.create', ['company_id' => $company->id]))->assertOk();
+        $this->get(route('dashboard', ['company_id' => $company->id]))
+            ->assertOk()
+            ->assertSee('WhatsApp informativo');
 
         $user->modules()->sync([]);
         $this->get(route('whatsapp.messages.create', ['company_id' => $company->id]))->assertForbidden();
+        $this->get(route('dashboard', ['company_id' => $company->id]))
+            ->assertOk()
+            ->assertDontSee('WhatsApp informativo');
     }
 
     public function test_admin_crud_routes_are_hidden_from_normal_users_and_admin_bypasses_all_access_flags(): void

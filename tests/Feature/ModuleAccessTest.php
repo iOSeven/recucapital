@@ -21,12 +21,27 @@ class ModuleAccessTest extends TestCase
         $company = $this->makeCompany();
 
         $this->actingAs($this->makeAdmin())
-            ->get(route('whatsapp.messages.create', ['company_id' => $company->id]))
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Gestión de cartera')
+            ->assertSee('Módulos y permisos')
+            ->assertSee('Administración')
+            ->assertSee('Plantillas Meta')
+            ->assertSee('Plantillas SMS');
+        $this->get(route('whatsapp.messages.create', ['company_id' => $company->id]))
             ->assertOk();
 
         $this->get(route('admin.modules.index'))->assertOk();
         $this->get(route('admin.users.index'))->assertOk();
         $this->get(route('whatsapp.templates.index', ['company_id' => $company->id]))->assertOk();
+    }
+
+    public function test_normal_user_without_a_company_can_open_the_dashboard(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Sin empresa asignada');
     }
 
     public function test_normal_user_requires_a_company_module_and_manage_permission_for_crud(): void
@@ -35,7 +50,13 @@ class ModuleAccessTest extends TestCase
         $user = $this->makeUserForCompanies([$company], ['whatsapp', 'portfolio']);
 
         $this->actingAs($user)
-            ->get(route('whatsapp.messages.create', ['company_id' => $company->id]))
+            ->get(route('dashboard', ['company_id' => $company->id]))
+            ->assertOk()
+            ->assertSee('Cartera activa')
+            ->assertSee('Recuperación mensual')
+            ->assertSee('Actividad reciente')
+            ->assertSee('Sin módulos disponibles');
+        $this->get(route('whatsapp.messages.create', ['company_id' => $company->id]))
             ->assertForbidden();
         $this->get(route('personnel.index', ['company' => $company->id]))
             ->assertForbidden();
@@ -44,6 +65,12 @@ class ModuleAccessTest extends TestCase
         $this->enableModule($company, 'portfolio');
 
         $this->get(route('whatsapp.messages.create', ['company_id' => $company->id]))->assertOk();
+        $this->get(route('dashboard', ['company_id' => $company->id]))
+            ->assertOk()
+            ->assertSee('Gestión de cartera')
+            ->assertSee('WhatsApp')
+            ->assertDontSee('Contactos')
+            ->assertDontSee('Plantillas Meta');
         $this->get(route('personnel.index', ['company' => $company->id]))
             ->assertOk()
             ->assertDontSee('Sincronizar');
@@ -70,7 +97,12 @@ class ModuleAccessTest extends TestCase
             ->assertRedirect(route('admin.modules.index', ['company_id' => $company->id]));
 
         $this->actingAs($user)
-            ->get(route('whatsapp.contacts.create', ['company_id' => $company->id]))
+            ->get(route('dashboard', ['company_id' => $company->id]))
+            ->assertOk()
+            ->assertSee('Contactos')
+            ->assertSee('Plantillas Meta')
+            ->assertDontSee('Plantillas SMS');
+        $this->get(route('whatsapp.contacts.create', ['company_id' => $company->id]))
             ->assertOk();
 
         $this->get(route('whatsapp.templates.index', ['company_id' => $company->id]))->assertOk();

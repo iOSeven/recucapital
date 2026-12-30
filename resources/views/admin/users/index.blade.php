@@ -37,7 +37,7 @@
 
     <aside class="crm-help-card">
         <i class="bi bi-info-circle"></i>
-        <p>Selecciona una fila para cargar la cuenta en el formulario. Los administradores tienen acceso global; para usuarios normales deben coincidir sus módulos y los habilitados para la empresa.</p>
+        <p>Selecciona una fila para cargar la cuenta en el formulario. Los administradores tienen acceso global; para usuarios normales, cada módulo debe estar autorizado aquí y activo y vigente para la empresa asignada.</p>
     </aside>
 
     <section class="dashboard-card crm-editor-card" id="admin-user-form-section">
@@ -114,7 +114,7 @@
 
             <section class="dashboard-card admin-user-card">
                 <div class="crm-section-heading">
-                    <div><h3>Módulos autorizados</h3><p>La empresa seleccionada también debe tener habilitado cada módulo.</p></div>
+                    <div><h3>Módulos autorizados</h3><p>Marca aquí los módulos que podrá usar este usuario. Cada empresa asignada también debe tenerlos activos y vigentes.</p></div>
                 </div>
                 <fieldset class="admin-user-assignment">
                     @foreach($modules as $module)

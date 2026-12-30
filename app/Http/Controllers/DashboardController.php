@@ -3,22 +3,27 @@
 namespace App\Http\Controllers;
 
 use App\Models\Company;
-use Illuminate\Http\RedirectResponse;
+use App\Models\Module;
 use Illuminate\Http\Request;
+use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request): RedirectResponse
+    public function index(Request $request): View
     {
         $company = $request->attributes->get('activeCompany');
-        if (! $company instanceof Company) {
-            return redirect()->route('admin.modules.index')
-                ->with('warning', 'Registra una empresa antes de abrir la cartera.');
-        }
+        $user = $request->user();
+        $modules = $company instanceof Company
+            ? Module::query()
+                ->orderBy('name')
+                ->get()
+                ->filter(fn (Module $module): bool => $user->isAdmin()
+                    || ($company->moduleEnabled($module->slug) && $user->moduleEnabled($module->slug)))
+            : collect();
 
-        return redirect()->route('personnel.index', [
+        return view('dashboard.home', [
             'company' => $company,
-            'company_id' => $company->id,
+            'modules' => $modules,
         ]);
     }
 }
