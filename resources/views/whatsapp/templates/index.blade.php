@@ -38,14 +38,14 @@
 
     <aside class="crm-help-card">
         <i class="bi bi-info-circle"></i>
-        <p>Este catálogo local no crea ni aprueba plantillas en Meta. Registra el nombre y código de idioma exactos (por ejemplo, <code>en_US</code>) y selecciona la fila para editarla. Solo registra plantillas permitidas para avisos informativos.</p>
+        <p>Este catálogo local no crea ni aprueba plantillas en Meta. Registra el nombre y código de idioma exactos y asigna cada variable a un campo permitido. El pago único se calcula con el saldo y descuento del contacto; los datos se vuelven a leer al enviar.</p>
     </aside>
 
     <section class="dashboard-card crm-editor-card" id="whatsapp-template-form-section">
         <div class="crm-section-heading">
             <div>
                 <h2 data-crm-form-title>{{ $editingTemplate ? 'Editar plantilla Meta' : 'Registrar plantilla' }}</h2>
-                <p>Completa el formulario con los datos y componentes aprobados en WhatsApp Manager.</p>
+                <p>Completa los datos aprobados en WhatsApp Manager y asigna el origen de cada variable al campo correspondiente del contacto.</p>
             </div>
             <button type="button" class="lb-btn lb-btn-outline" data-crm-reset-target="#whatsapp-template-form"><i class="bi bi-plus-lg"></i> Nueva plantilla</button>
         </div>
@@ -244,6 +244,11 @@ document.addEventListener('DOMContentLoaded', () => {
         section.hidden = format.value === 'none' && list.children.length === 0;
         addButton.disabled = format.value === 'none';
         list.querySelectorAll('[data-parameter-row]').forEach((row, index, rows) => {
+            const variableName = row.querySelector('[data-param-name]').value.trim();
+            row.querySelector('[data-param-reference]').textContent =
+                showNames
+                    ? '{' + '{' + (variableName || 'variable') + '}' + '}'
+                    : '{' + '{' + (index + 1) + '}' + '}';
             row.querySelector('[data-remove-parameter]').disabled =
                 format.value === 'positional' && index !== rows.length - 1;
         });
@@ -272,6 +277,9 @@ document.addEventListener('DOMContentLoaded', () => {
     format.addEventListener('change', syncRows);
     list.addEventListener('change', (event) => {
         if (event.target.matches('[data-param-source]')) syncRows();
+    });
+    list.addEventListener('input', (event) => {
+        if (event.target.matches('[data-param-name]')) syncRows();
     });
     list.addEventListener('click', (event) => {
         if (event.target.closest('[data-remove-parameter]')) {

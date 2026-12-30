@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CollectionMessageSetting;
 use App\Models\SavedMessage;
+use App\Services\TemplateParameterMappingValidator;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -32,15 +33,23 @@ class SavedMessageController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, TemplateParameterMappingValidator $parameterValidator)
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'channel' => ['required', Rule::in(['sms'])],
             'body' => ['required', 'string', 'max:4096'],
+            'parameter_format' => ['nullable', Rule::in(['none', 'named', 'positional'])],
+            'parameters' => ['nullable', 'array', 'max:10'],
+            'parameters.*.name' => ['nullable', 'string', 'max:64', 'regex:/^[a-z][a-z0-9_]*$/', 'distinct'],
+            'parameters.*.source' => ['required', Rule::in(TemplateParameterMappingValidator::SOURCES)],
+            'parameters.*.value' => ['nullable', 'string', 'max:1024'],
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'append_financial_summary' => ['sometimes', 'boolean'],
         ]);
+        $parameterFormat = $validated['parameter_format'] ?? 'none';
+        $parameters = array_values($validated['parameters'] ?? []);
+        $parameterValidator->validate($validated['body'], $parameterFormat, $parameters);
 
         $company = $request->attributes->get('activeCompany');
         $submittedCompanyId = $validated['company_id'] ?? $company?->id;
@@ -53,14 +62,19 @@ class SavedMessageController extends Controller
         SavedMessage::create([
             ...$validated,
             'company_id' => $company->id,
+            'parameter_format' => $parameterFormat,
+            'parameters' => $this->normalizeParameters($parameters, $parameterFormat),
             'append_financial_summary' => true,
         ]);
 
         return redirect()->route('collections.messages.index', ['company_id' => $company->id])->with('success', 'Mensaje guardado.');
     }
 
-    public function update(Request $request, SavedMessage $savedMessage)
-    {
+    public function update(
+        Request $request,
+        SavedMessage $savedMessage,
+        TemplateParameterMappingValidator $parameterValidator
+    ) {
         $this->ensureMessageCompany($request, $savedMessage);
         if ($savedMessage->channel !== 'sms') {
             throw ValidationException::withMessages([
@@ -71,11 +85,21 @@ class SavedMessageController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'body' => ['required', 'string', 'max:4096'],
+            'parameter_format' => ['nullable', Rule::in(['none', 'named', 'positional'])],
+            'parameters' => ['nullable', 'array', 'max:10'],
+            'parameters.*.name' => ['nullable', 'string', 'max:64', 'regex:/^[a-z][a-z0-9_]*$/', 'distinct'],
+            'parameters.*.source' => ['required', Rule::in(TemplateParameterMappingValidator::SOURCES)],
+            'parameters.*.value' => ['nullable', 'string', 'max:1024'],
             'append_financial_summary' => ['sometimes', 'boolean'],
         ]);
+        $parameterFormat = $validated['parameter_format'] ?? 'none';
+        $parameters = array_values($validated['parameters'] ?? []);
+        $parameterValidator->validate($validated['body'], $parameterFormat, $parameters);
 
         $savedMessage->update([
             ...$validated,
+            'parameter_format' => $parameterFormat,
+            'parameters' => $this->normalizeParameters($parameters, $parameterFormat),
             'append_financial_summary' => true,
         ]);
 
@@ -125,6 +149,15 @@ class SavedMessageController extends Controller
             ? CollectionMessageSetting::query()->where('company_id', $companyId)->first()
             : null)
             ?? CollectionMessageSetting::query()->whereNull('company_id')->firstOrFail();
+    }
+
+    private function normalizeParameters(array $parameters, string $format): array
+    {
+        return array_map(fn (array $parameter) => [
+            'name' => $format === 'named' ? ($parameter['name'] ?? null) : null,
+            'source' => $parameter['source'],
+            'value' => $parameter['source'] === 'fixed' ? trim($parameter['value']) : null,
+        ], $parameters);
     }
 
     private function ensureMessageCompany(Request $request, SavedMessage $savedMessage): void

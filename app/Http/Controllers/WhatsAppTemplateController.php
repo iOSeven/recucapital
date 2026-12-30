@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\WhatsAppTemplate;
+use App\Services\TemplateParameterMappingValidator;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -29,21 +30,24 @@ class WhatsAppTemplateController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, TemplateParameterMappingValidator $parameterValidator)
     {
         WhatsAppTemplate::create([
-            ...$this->validatedTemplate($request),
+            ...$this->validatedTemplate($request, $parameterValidator),
             'company_id' => $request->attributes->get('activeCompany')?->id,
         ]);
 
         return redirect()->route('whatsapp.templates.index', ['company_id' => $request->attributes->get('activeCompany')?->id])->with('success', 'Plantilla Meta guardada.');
     }
 
-    public function update(Request $request, WhatsAppTemplate $whatsAppTemplate)
-    {
+    public function update(
+        Request $request,
+        WhatsAppTemplate $whatsAppTemplate,
+        TemplateParameterMappingValidator $parameterValidator
+    ) {
         $this->ensureTemplateCompany($request, $whatsAppTemplate);
         $whatsAppTemplate->update([
-            ...$this->validatedTemplate($request, $whatsAppTemplate),
+            ...$this->validatedTemplate($request, $parameterValidator, $whatsAppTemplate),
             'company_id' => $whatsAppTemplate->company_id,
         ]);
 
@@ -58,8 +62,11 @@ class WhatsAppTemplateController extends Controller
         return redirect()->route('whatsapp.templates.index', ['company_id' => $request->attributes->get('activeCompany')?->id])->with('success', 'Plantilla Meta eliminada.');
     }
 
-    private function validatedTemplate(Request $request, ?WhatsAppTemplate $whatsAppTemplate = null): array
-    {
+    private function validatedTemplate(
+        Request $request,
+        TemplateParameterMappingValidator $parameterValidator,
+        ?WhatsAppTemplate $whatsAppTemplate = null
+    ): array {
         $companyId = $whatsAppTemplate
             ? $whatsAppTemplate->company_id
             : $request->attributes->get('activeCompany')?->id;
@@ -80,7 +87,9 @@ class WhatsAppTemplateController extends Controller
             'parameter_format' => ['required', Rule::in(['none', 'named', 'positional'])],
             'parameters' => ['nullable', 'array', 'max:10'],
             'parameters.*.name' => ['nullable', 'string', 'max:64', 'regex:/^[a-z][a-z0-9_]*$/', 'distinct'],
-            'parameters.*.source' => ['required', Rule::in(['contact_name', 'contact_phone', 'fixed'])],
+            'parameters.*.source' => ['required', Rule::in([
+                ...TemplateParameterMappingValidator::SOURCES,
+            ])],
             'parameters.*.value' => ['nullable', 'string', 'max:1024'],
             'has_url_button' => ['sometimes', 'boolean'],
             'button_label' => ['nullable', 'required_if:has_url_button,1', 'string', 'max:40'],
@@ -88,15 +97,7 @@ class WhatsAppTemplateController extends Controller
         ]);
 
         $parameters = array_values($validated['parameters'] ?? []);
-        $this->validateParameters($validated, $parameters);
-
-        foreach ($parameters as $parameter) {
-            if ($parameter['source'] === 'fixed' && blank($parameter['value'] ?? null)) {
-                throw ValidationException::withMessages([
-                    'parameters' => 'Cada valor constante debe incluir el texto que se enviará.',
-                ]);
-            }
-        }
+        $parameterValidator->validate($validated['body_preview'], $validated['parameter_format'], $parameters);
 
         $hasUrlButton = $request->boolean('has_url_button');
         if ($hasUrlButton && strtolower((string) parse_url($validated['button_url'], PHP_URL_SCHEME)) !== 'https') {
@@ -127,51 +128,6 @@ class WhatsAppTemplateController extends Controller
         if (! $request->user()->isAdmin()
             && $template->company_id !== $request->attributes->get('activeCompany')?->id) {
             abort(404);
-        }
-    }
-
-    private function validateParameters(array $validated, array $parameters): void
-    {
-        preg_match_all('/\{\{\s*([^{}]+?)\s*\}\}/', $validated['body_preview'], $matches);
-        $placeholders = array_map('trim', $matches[1]);
-
-        if ($validated['parameter_format'] === 'none') {
-            if ($placeholders !== [] || $parameters !== []) {
-                throw ValidationException::withMessages([
-                    'parameters' => 'El cuerpo contiene variables. Define su formato y mapeo antes de guardar.',
-                ]);
-            }
-
-            return;
-        }
-
-        if ($parameters === []) {
-            throw ValidationException::withMessages([
-                'parameters' => 'Agrega el mapeo de cada variable que utiliza la plantilla.',
-            ]);
-        }
-
-        if ($validated['parameter_format'] === 'named') {
-            $names = array_column($parameters, 'name');
-            $uniquePlaceholders = array_values(array_unique($placeholders));
-            $uniqueNames = array_values(array_unique(array_filter($names)));
-            sort($uniquePlaceholders);
-            sort($uniqueNames);
-
-            if ($uniquePlaceholders !== $uniqueNames || count($names) !== count($uniqueNames)) {
-                throw ValidationException::withMessages([
-                    'parameters' => 'Los nombres y cantidades de variables deben coincidir con los del cuerpo aprobado en Meta.',
-                ]);
-            }
-
-            return;
-        }
-
-        $expectedPositions = array_map('strval', range(1, count($placeholders)));
-        if ($placeholders !== $expectedPositions || count($parameters) !== count($placeholders)) {
-            throw ValidationException::withMessages([
-                'parameters' => 'Las variables posicionales deben aparecer en orden desde {{1}} y tener un mapeo cada una.',
-            ]);
         }
     }
 }

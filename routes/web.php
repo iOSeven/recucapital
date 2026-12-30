@@ -13,6 +13,7 @@ use App\Http\Controllers\TwilioWebhookController;
 use App\Http\Controllers\WhatsAppContactController;
 use App\Http\Controllers\WhatsAppMessageController;
 use App\Http\Controllers\WhatsAppTemplateController;
+use App\Http\Controllers\WhatsAppWebhookController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [HomeController::class, 'index']);
@@ -21,6 +22,8 @@ Route::prefix('webhooks/twilio')->name('webhooks.twilio.')->group(function () {
     Route::post('/inbound', [TwilioWebhookController::class, 'inbound'])->name('inbound');
     Route::post('/status', [TwilioWebhookController::class, 'status'])->name('status');
 });
+Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify'])->name('webhooks.whatsapp.verify');
+Route::post('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'statuses'])->name('webhooks.whatsapp.statuses');
 
 Route::middleware(['auth', 'verified'])->group(function () {});
 

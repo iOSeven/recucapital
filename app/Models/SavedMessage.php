@@ -11,6 +11,8 @@ class SavedMessage extends Model
         'name',
         'channel',
         'body',
+        'parameter_format',
+        'parameters',
         'append_financial_summary',
     ];
 
@@ -18,6 +20,7 @@ class SavedMessage extends Model
     {
         return [
             'append_financial_summary' => 'boolean',
+            'parameters' => 'array',
         ];
     }
 }

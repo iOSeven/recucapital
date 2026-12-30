@@ -5,10 +5,12 @@ namespace App\Jobs;
 use App\Models\OutboundMessage;
 use App\Models\WhatsAppContact;
 use App\Services\Integrations\TwilioSms;
+use App\Services\SmsTemplateMessageBuilder;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class SendSmsMessage implements ShouldQueue
@@ -21,9 +23,9 @@ class SendSmsMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(TwilioSms $sms): void
+    public function handle(TwilioSms $sms, SmsTemplateMessageBuilder $messageBuilder): void
     {
-        $message = OutboundMessage::with('contact')->find($this->messageId);
+        $message = OutboundMessage::with('contact.company')->find($this->messageId);
 
         if (! $message || $message->channel !== 'sms' || ! in_array($message->status, ['queued', 'sending'], true)) {
             return;
@@ -36,6 +38,32 @@ class SendSmsMessage implements ShouldQueue
             ]);
 
             return;
+        }
+
+        if ($message->template_definition !== null
+            && ($message->recipient !== $message->contact->phone
+                || $message->company_id !== $message->contact->company_id)) {
+            $message->update([
+                'status' => 'cancelled',
+                'error' => 'El teléfono o la empresa del contacto cambió después de preparar el envío. Vuelve a generarlo.',
+            ]);
+
+            return;
+        }
+
+        if ($message->template_definition !== null) {
+            try {
+                $message->update([
+                    'body' => $messageBuilder->resolve($message->template_definition, $message->contact),
+                ]);
+            } catch (ValidationException $exception) {
+                $message->update([
+                    'status' => 'failed',
+                    'error' => Str::limit(collect($exception->errors())->flatten()->implode(' '), 1000),
+                ]);
+
+                return;
+            }
         }
 
         $message->update(['status' => 'sending']);

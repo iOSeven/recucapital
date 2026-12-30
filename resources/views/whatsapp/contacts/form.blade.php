@@ -45,8 +45,13 @@
                 <div>
                     <label for="monto" class="form-label">Monto (opcional)</label>
                     <input id="monto" name="monto" type="text" value="{{ old('monto', $contact->monto) }}" class="form-control">
-                    <small class="form-text">Para el resumen SMS usa solo decimal con punto, por ejemplo 3379.37; sin símbolo de moneda ni separadores.</small>
                     @error('monto') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                </div>
+                <div>
+                    <label for="pago_unico" class="form-label">Pago único (opcional)</label>
+                    <input id="pago_unico" name="pago_unico" type="text" value="{{ old('pago_unico', $contact->pago_unico) }}" class="form-control" placeholder="120.00">
+                    <small class="form-text">Importe decimal exacto, por ejemplo 120.00. Se usa en WhatsApp y SMS; no se calcula.</small>
+                    @error('pago_unico') <div class="whatsapp-error">{{ $message }}</div> @enderror
                 </div>
                 <div>
                     <label for="descuento" class="form-label">Descuento en porcentaje (opcional)</label>

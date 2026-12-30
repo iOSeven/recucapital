@@ -11,6 +11,7 @@ use App\Models\WhatsAppContact;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppTemplate;
 use App\Services\Integrations\WhatsAppCloudApi;
+use App\Services\WhatsAppTemplatePayloadBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -38,7 +39,7 @@ class WhatsAppMessagingTest extends TestCase
         $this->get(route('whatsapp.contacts.index'))
             ->assertOk()
             ->assertSee(route('whatsapp.contacts.import'))
-            ->assertSee('nombre, telefono, monto, descuento')
+            ->assertSee('nombre, telefono, monto, pago_unico, descuento')
             ->assertSee('Directorio de contactos')
             ->assertSee('data-crm-table', false);
         $this->get(route('whatsapp.contacts.create'))
@@ -60,7 +61,12 @@ class WhatsAppMessagingTest extends TestCase
             ->assertSee('Catálogo de plantillas')
             ->assertSee('data-crm-form', false)
             ->assertSee('data-crm-table', false)
+            ->assertSee('Origen de <span data-param-reference></span>', false)
             ->assertSee('UTILITY (fija)');
+        $this->get(route('whatsapp.messages.create'))
+            ->assertSee('Entregado')
+            ->assertSee('Leído')
+            ->assertSee('webhook de Meta');
     }
 
     public function test_contact_management_table_paginates_and_returns_selected_record_data(): void
@@ -224,6 +230,7 @@ class WhatsAppMessagingTest extends TestCase
             'name' => 'Nombre anterior',
             'phone' => '+5215512345678',
             'monto' => '100 MXN',
+            'pago_unico' => '90.00',
             'descuento' => '10%',
             'is_opted_in' => true,
             'opted_in_at' => now()->subMonth(),
@@ -243,7 +250,7 @@ class WhatsAppMessagingTest extends TestCase
         ]);
         $csv = UploadedFile::fake()->createWithContent(
             'contactos.csv',
-            "nombre,telefono,monto,descuento\nAna Pérez,+5215512345678,\"$2,500.50 MXN\",20%\nBaja existente,+5215512345677,200,10%\nLuis López,+5215512345679,1800,15%\n"
+            "nombre,telefono,monto,pago_unico,descuento\nAna Pérez,+5215512345678,\"$2,500.50 MXN\",120.00,20%\nBaja existente,+5215512345677,200,10.00,10%\nLuis López,+5215512345679,1800,230.00,15%\n"
         );
 
         $this->actingAs($this->makeAdmin())
@@ -256,6 +263,7 @@ class WhatsAppMessagingTest extends TestCase
             'id' => $existing->id,
             'name' => 'Ana Pérez',
             'monto' => '$2,500.50 MXN',
+            'pago_unico' => '120.00',
             'descuento' => '20%',
             'is_opted_in' => true,
             'consent_source' => 'Formulario web',
@@ -266,6 +274,7 @@ class WhatsAppMessagingTest extends TestCase
             'phone' => '+5215512345679',
             'name' => 'Luis López',
             'monto' => '1800',
+            'pago_unico' => '230.00',
             'descuento' => '15%',
             'is_opted_in' => true,
             'consent_source' => 'Sucursal',
@@ -277,6 +286,25 @@ class WhatsAppMessagingTest extends TestCase
         $this->assertSame($optedOut->opted_out_at->timestamp, $optedOut->fresh()->opted_out_at->timestamp);
         $this->assertFalse($optedOut->fresh()->is_opted_in);
         $this->assertFalse($optedOut->fresh()->sms_is_opted_in);
+    }
+
+    public function test_import_without_payment_column_preserves_existing_payment_amount(): void
+    {
+        $contact = $this->makeContact([
+            'phone' => '+5215512345678',
+            'pago_unico' => '85.50',
+        ]);
+        $csv = UploadedFile::fake()->createWithContent(
+            'contactos.csv',
+            "nombre,telefono,monto,descuento\nAna Pérez,+5215512345678,1000.00,10%\n"
+        );
+
+        $this->actingAs($this->makeAdmin())
+            ->post(route('whatsapp.contacts.import'), ['file' => $csv])
+            ->assertRedirect(route('whatsapp.contacts.index'))
+            ->assertSessionHas('success');
+
+        $this->assertSame('85.50', $contact->fresh()->pago_unico);
     }
 
     public function test_excel_upload_rejects_invalid_rows_without_partial_import(): void
@@ -469,6 +497,187 @@ class WhatsAppMessagingTest extends TestCase
             ],
         ], $message->template_components);
         Queue::assertPushed(SendWhatsAppMessage::class);
+    }
+
+    public function test_info_cta_template_renders_credit_variables_and_sends_meta_body_parameters(): void
+    {
+        Queue::fake();
+        $this->configureWhatsApp();
+        $this->company->update(['name' => 'Banco Azteca']);
+        $bodyPreview = 'Hola {{1}}, te informamos que tu línea de crédito con {{2}} por ${{3}} pesos presenta un saldo pendiente. Puedes liquidarla y cerrar la cuenta con un pago único de ${{4}} pesos en sucursal o a través de los canales oficiales.';
+        $contact = $this->makeContact([
+            'company_id' => $this->company->id,
+            'name' => 'Isamar Lopez Flores',
+            'phone' => '+5215512345678',
+            'monto' => '1,000.00',
+            'descuento' => '88%',
+            'pago_unico' => '120.00',
+            'is_opted_in' => true,
+            'opted_in_at' => now(),
+            'consent_source' => 'Formulario web',
+        ]);
+
+        $this->actingAs($this->makeAdmin())
+            ->post(route('whatsapp.templates.store'), [
+                'name' => 'info_cta_v1',
+                'language' => 'es_MX',
+                'status' => 'APPROVED',
+                'body_preview' => $bodyPreview,
+                'parameter_format' => 'positional',
+                'parameters' => [
+                    ['source' => 'contact_name'],
+                    ['source' => 'contact_company'],
+                    ['source' => 'contact_amount'],
+                    ['source' => 'contact_payment'],
+                ],
+            ])
+            ->assertRedirect(route('whatsapp.templates.index', ['company_id' => $this->company->id]));
+
+        $template = WhatsAppTemplate::query()->where('name', 'info_cta_v1')->firstOrFail();
+        $this->post(route('whatsapp.messages.store'), [
+            'contact_ids' => [$contact->id],
+            'template_id' => $template->id,
+            'consent_confirmation' => '1',
+        ])->assertRedirect(route('whatsapp.messages.create', ['company_id' => $this->company->id]));
+
+        $message = WhatsAppMessage::query()->firstOrFail();
+        $this->assertSame(
+            'Hola Isamar Lopez Flores, te informamos que tu línea de crédito con Banco Azteca por $1,000.00 pesos presenta un saldo pendiente. Puedes liquidarla y cerrar la cuenta con un pago único de $120.00 pesos en sucursal o a través de los canales oficiales.',
+            $message->body
+        );
+        $expectedParameters = [
+            ['type' => 'text', 'text' => 'Isamar Lopez Flores'],
+            ['type' => 'text', 'text' => 'Banco Azteca'],
+            ['type' => 'text', 'text' => '1,000.00'],
+            ['type' => 'text', 'text' => '120.00'],
+        ];
+        $this->assertSame([[
+            'type' => 'body',
+            'parameters' => $expectedParameters,
+        ]], $message->template_components);
+        $this->assertSame([
+            ['name' => null, 'source' => 'contact_name', 'value' => null],
+            ['name' => null, 'source' => 'contact_company', 'value' => null],
+            ['name' => null, 'source' => 'contact_amount', 'value' => null],
+            ['name' => null, 'source' => 'contact_payment', 'value' => null],
+        ], $message->template_definition['parameters']);
+
+        Http::fake([
+            'https://graph.facebook.com/v*/123456/messages' => Http::response([
+                'messages' => [['id' => 'wamid.info-cta']],
+            ], 200),
+        ]);
+        $contact->update([
+            'name' => 'Isamar Lopez Flores Actualizada',
+            'monto' => '2,000.00',
+            'descuento' => '90%',
+            'pago_unico' => '987.65',
+        ]);
+        $this->company->update(['name' => 'Banco Azteca Actualizado']);
+        $this->runWhatsAppJob($message);
+
+        $expectedParameters = [
+            ['type' => 'text', 'text' => 'Isamar Lopez Flores Actualizada'],
+            ['type' => 'text', 'text' => 'Banco Azteca Actualizado'],
+            ['type' => 'text', 'text' => '2,000.00'],
+            ['type' => 'text', 'text' => '987.65'],
+        ];
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://graph.facebook.com/v25.0/123456/messages'
+            && $request['to'] === '+5215512345678'
+            && $request['type'] === 'template'
+            && $request['template']['name'] === 'info_cta_v1'
+            && $request['template']['language']['code'] === 'es_MX'
+            && $request['template']['components'] === [[
+                'type' => 'body',
+                'parameters' => $expectedParameters,
+            ]]);
+        $this->assertSame(
+            'Hola Isamar Lopez Flores Actualizada, te informamos que tu línea de crédito con Banco Azteca Actualizado por $2,000.00 pesos presenta un saldo pendiente. Puedes liquidarla y cerrar la cuenta con un pago único de $987.65 pesos en sucursal o a través de los canales oficiales.',
+            $message->fresh()->body
+        );
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'id' => $message->id,
+            'status' => 'sent',
+            'provider_message_id' => 'wamid.info-cta',
+        ]);
+    }
+
+    public function test_job_fails_without_sending_when_a_mapped_contact_value_becomes_invalid(): void
+    {
+        Queue::fake();
+        $this->configureWhatsApp();
+        $template = $this->approvedTemplate([
+            'body_preview' => 'Tu pago único es ${{1}}.',
+            'parameter_format' => 'positional',
+            'parameters' => [
+                ['name' => null, 'source' => 'contact_payment', 'value' => null],
+            ],
+        ]);
+        $contact = $this->makeContact([
+            'phone' => '+5215512345678',
+            'monto' => '1000.00',
+            'descuento' => '80%',
+            'pago_unico' => '120.00',
+            'is_opted_in' => true,
+            'opted_in_at' => now(),
+            'consent_source' => 'Formulario web',
+        ]);
+
+        $this->actingAs($this->makeAdmin())
+            ->post(route('whatsapp.messages.store'), [
+                'contact_ids' => [$contact->id],
+                'template_id' => $template->id,
+                'consent_confirmation' => '1',
+            ])
+            ->assertRedirect(route('whatsapp.messages.create', ['company_id' => $this->company->id]));
+
+        $message = WhatsAppMessage::query()->firstOrFail();
+        $contact->update(['pago_unico' => null]);
+        Http::fake();
+
+        $this->runWhatsAppJob($message);
+
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'id' => $message->id,
+            'status' => 'failed',
+            'error' => 'Cada contacto debe tener un pago único decimal válido, por ejemplo 120.00.',
+        ]);
+        Http::assertNothingSent();
+    }
+
+    public function test_job_cancels_if_the_recipient_phone_changes_after_queueing(): void
+    {
+        Queue::fake();
+        $this->configureWhatsApp();
+        $contact = $this->makeContact([
+            'phone' => '+5215512345678',
+            'is_opted_in' => true,
+            'opted_in_at' => now(),
+            'consent_source' => 'Formulario web',
+        ]);
+        $template = $this->approvedTemplate();
+
+        $this->actingAs($this->makeAdmin())
+            ->post(route('whatsapp.messages.store'), [
+                'contact_ids' => [$contact->id],
+                'template_id' => $template->id,
+                'consent_confirmation' => '1',
+            ])
+            ->assertRedirect(route('whatsapp.messages.create', ['company_id' => $this->company->id]));
+
+        $message = WhatsAppMessage::query()->firstOrFail();
+        $contact->update(['phone' => '+5215512345679']);
+        Http::fake();
+
+        $this->runWhatsAppJob($message);
+
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'id' => $message->id,
+            'status' => 'cancelled',
+            'error' => 'El teléfono o la empresa del contacto cambió después de preparar el envío. Vuelve a generarlo.',
+        ]);
+        Http::assertNothingSent();
     }
 
     public function test_bulk_submission_rejects_contacts_without_current_consent(): void
@@ -671,7 +880,7 @@ class WhatsAppMessagingTest extends TestCase
         ]);
         Http::fake();
 
-        (new SendWhatsAppMessage($message->id))->handle(app(WhatsAppCloudApi::class));
+        $this->runWhatsAppJob($message);
 
         $this->assertDatabaseHas('whatsapp_messages', [
             'id' => $message->id,
@@ -723,7 +932,7 @@ class WhatsAppMessagingTest extends TestCase
             ], 200),
         ]);
 
-        (new SendWhatsAppMessage($message->id))->handle(app(WhatsAppCloudApi::class));
+        $this->runWhatsAppJob($message);
 
         $this->assertDatabaseHas('whatsapp_messages', [
             'id' => $message->id,
@@ -762,7 +971,7 @@ class WhatsAppMessagingTest extends TestCase
         ]);
         Http::fake();
 
-        (new SendWhatsAppMessage($message->id))->handle(app(WhatsAppCloudApi::class));
+        $this->runWhatsAppJob($message);
 
         $this->assertDatabaseHas('whatsapp_messages', [
             'id' => $message->id,
@@ -772,6 +981,125 @@ class WhatsAppMessagingTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_meta_webhook_tracks_delivery_and_read_without_regressing_status(): void
+    {
+        config([
+            'services.whatsapp.app_secret' => 'meta-app-secret',
+            'services.whatsapp.phone_number_id' => '123456',
+        ]);
+        $message = WhatsAppMessage::create([
+            'recipient' => '+5215512345678',
+            'body' => 'Aviso',
+            'channel' => 'whatsapp',
+            'status' => 'sent',
+            'provider_message_id' => 'wamid.test-status',
+        ]);
+
+        $this->postSignedWhatsAppWebhook([
+            'object' => 'whatsapp_business_account',
+            'entry' => [[
+                'changes' => [[
+                    'field' => 'messages',
+                    'value' => [
+                        'metadata' => ['phone_number_id' => '123456'],
+                        'statuses' => [[
+                            'id' => 'wamid.test-status',
+                            'status' => 'read',
+                            'timestamp' => '1798657300',
+                        ]],
+                    ],
+                ]],
+            ]],
+        ])->assertOk();
+
+        $this->postSignedWhatsAppWebhook([
+            'object' => 'whatsapp_business_account',
+            'entry' => [[
+                'changes' => [[
+                    'field' => 'messages',
+                    'value' => [
+                        'metadata' => ['phone_number_id' => '123456'],
+                        'statuses' => [[
+                            'id' => 'wamid.test-status',
+                            'status' => 'delivered',
+                            'timestamp' => '1798657281',
+                        ]],
+                    ],
+                ]],
+            ]],
+        ])->assertOk();
+
+        $message->refresh();
+        $this->assertSame('read', $message->status);
+        $this->assertSame(1798657300, $message->read_at->timestamp);
+        $this->assertSame(1798657281, $message->delivered_at->timestamp);
+    }
+
+    public function test_meta_webhook_rejects_an_invalid_signature(): void
+    {
+        config(['services.whatsapp.app_secret' => 'meta-app-secret']);
+        $message = WhatsAppMessage::create([
+            'recipient' => '+5215512345678',
+            'body' => 'Aviso',
+            'channel' => 'whatsapp',
+            'status' => 'sent',
+            'provider_message_id' => 'wamid.invalid-signature',
+        ]);
+        $body = json_encode([
+            'object' => 'whatsapp_business_account',
+            'entry' => [],
+        ], JSON_THROW_ON_ERROR);
+
+        $this->call(
+            'POST',
+            route('webhooks.whatsapp.statuses'),
+            [],
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json', 'HTTP_X_HUB_SIGNATURE_256' => 'sha256=invalid'],
+            $body
+        )->assertForbidden();
+
+        $this->assertSame('sent', $message->fresh()->status);
+    }
+
+    public function test_meta_webhook_verifies_subscription_challenge(): void
+    {
+        config(['services.whatsapp.webhook_verify_token' => 'subscription-secret']);
+
+        $this->get(route('webhooks.whatsapp.verify', [
+            'hub.mode' => 'subscribe',
+            'hub.verify_token' => 'subscription-secret',
+            'hub.challenge' => 'meta-challenge',
+        ]))
+            ->assertOk()
+            ->assertSeeText('meta-challenge');
+
+        $this->get(route('webhooks.whatsapp.verify', [
+            'hub.mode' => 'subscribe',
+            'hub.verify_token' => 'wrong-secret',
+            'hub.challenge' => 'meta-challenge',
+        ]))->assertForbidden();
+    }
+
+    private function postSignedWhatsAppWebhook(array $payload)
+    {
+        $body = json_encode($payload, JSON_THROW_ON_ERROR);
+
+        return $this->call(
+            'POST',
+            route('webhooks.whatsapp.statuses'),
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $body, 'meta-app-secret'),
+            ],
+            $body
+        );
+    }
+
     private function configureWhatsApp(): void
     {
         config([
@@ -779,6 +1107,14 @@ class WhatsAppMessagingTest extends TestCase
             'services.whatsapp.phone_number_id' => '123456',
             'services.whatsapp.graph_api_version' => 'v25.0',
         ]);
+    }
+
+    private function runWhatsAppJob(WhatsAppMessage $message): void
+    {
+        (new SendWhatsAppMessage($message->id))->handle(
+            app(WhatsAppCloudApi::class),
+            app(WhatsAppTemplatePayloadBuilder::class)
+        );
     }
 
     private function approvedTemplate(array $overrides = []): WhatsAppTemplate

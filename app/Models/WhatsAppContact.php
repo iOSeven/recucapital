@@ -16,6 +16,7 @@ class WhatsAppContact extends Model
         'phone',
         'monto',
         'descuento',
+        'pago_unico',
         'is_opted_in',
         'opted_in_at',
         'opted_out_at',

@@ -39,6 +39,8 @@ return [
         'access_token' => env('WHATSAPP_ACCESS_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
         'graph_api_version' => env('WHATSAPP_GRAPH_API_VERSION', 'v25.0'),
+        'webhook_verify_token' => env('WHATSAPP_WEBHOOK_VERIFY_TOKEN'),
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
         'repeat_cooldown_days' => (int) env('WHATSAPP_REPEAT_COOLDOWN_DAYS', 7),
     ],
 

@@ -6,6 +6,8 @@
         'queued' => 'En cola',
         'sending' => 'Enviando',
         'sent' => 'Aceptado por API',
+        'delivered' => 'Entregado',
+        'read' => 'Leído',
         'failed' => 'Fallido',
         'cancelled' => 'Cancelado',
     ];
@@ -77,7 +79,7 @@
                     @endforeach
                 </select>
                 <div id="whatsapp-template-preview" class="whatsapp-notice" aria-live="polite">Elige una plantilla para revisar su texto y variables.</div>
-                <small class="form-text">Las variables se completan con el nombre o teléfono del contacto, o con valores constantes. No se usan monto ni descuento.</small>
+                <small class="form-text">En Plantillas Meta puedes asignar cada variable al nombre, teléfono, empresa, saldo, descuento o pago_unico del contacto. Los valores se vuelven a leer al ejecutar el envío; si falta un dato, el mensaje no se envía.</small>
                 @error('template_id') <div class="whatsapp-error">{{ $message }}</div> @enderror
             </div>
             <div class="whatsapp-contact-filter">
@@ -125,7 +127,7 @@
             @error('consent_confirmation') <div class="whatsapp-error">{{ $message }}</div> @enderror
 
             <div class="whatsapp-notice">
-                Este canal es para avisos informativos permitidos, no para saldos vencidos, descuentos de liquidación ni cobranza. Para cambiar el contenido debes editar y aprobar una plantilla en Meta y actualizar su registro en Plantillas Meta.
+                Solo se envían plantillas Utility aprobadas en Meta, sin texto libre. Verifica que los datos de empresa, saldo y pago sean correctos y que cada contacto tenga consentimiento vigente.
             </div>
 
             <button type="submit" class="lb-btn lb-btn-primary" @disabled(!$isConfigured || !$activeCompany || $approvedTemplates->isEmpty())>
@@ -138,7 +140,7 @@
         <div class="card-header-row">
             <div>
                 <h3>Envíos recientes</h3>
-                <p>“Aceptado por API” indica que Meta aceptó la solicitud; no confirma entrega al teléfono.</p>
+                <p>“Aceptado por API” solo confirma que Meta recibió la solicitud. La entrega y lectura se actualizan cuando configuras el webhook de Meta.</p>
             </div>
         </div>
         <div class="table-responsive">
@@ -149,6 +151,8 @@
                         <th>Teléfono</th>
                         <th>Plantilla / mensaje</th>
                         <th>Estado</th>
+                        <th>Entregado</th>
+                        <th>Leído</th>
                         <th>Detalle</th>
                     </tr>
                 </thead>
@@ -158,11 +162,13 @@
                             <td>{{ $message->created_at->format('d/m/Y H:i') }}</td>
                             <td>{{ $message->recipient }}</td>
                             <td class="whatsapp-message-preview">{{ $message->template_name ? $message->template_name.' · '.$message->template_language : ($message->body ?: '—') }}</td>
-                            <td><span class="whatsapp-status status-{{ $message->status }}">{{ $statusLabels[$message->status] ?? $message->status }}</span></td>
+                            <td><span class="whatsapp-status status-{{ $message->status }} {{ in_array($message->status, ['sent', 'delivered', 'read'], true) ? 'is-active' : '' }}">{{ $statusLabels[$message->status] ?? $message->status }}</span></td>
+                            <td>{{ $message->delivered_at?->format('d/m/Y H:i') ?? '—' }}</td>
+                            <td>{{ $message->read_at?->format('d/m/Y H:i') ?? '—' }}</td>
                             <td>{{ $message->error ?: $message->provider_message_id ?: '—' }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="whatsapp-muted">Aún no hay mensajes registrados.</td></tr>
+                        <tr><td colspan="7" class="whatsapp-muted">Aún no hay mensajes registrados.</td></tr>
                     @endforelse
                 </tbody>
             </table>

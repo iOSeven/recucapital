@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\OutboundMessage;
 use App\Models\SavedMessage;
 use App\Services\Integrations\TwilioSms;
+use App\Services\SmsTemplateMessageBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -31,7 +32,9 @@ class CollectionMessagingTest extends TestCase
             ->assertOk()
             ->assertSee('Mensajes SMS')
             ->assertSee('Biblioteca de mensajes')
-            ->assertSee('plantillas de WhatsApp se administran aparte')
+            ->assertSee('pago único se toma del campo pago_unico')
+            ->assertSee('data-sms-parameter-format', false)
+            ->assertSee('Pago único (whatsapp_contacts.pago_unico)')
             ->assertSee('data-crm-form', false)
             ->assertSee('data-crm-table', false);
 
@@ -171,7 +174,7 @@ class CollectionMessagingTest extends TestCase
         $this->assertDatabaseCount('whatsapp_messages', 3);
     }
 
-    public function test_sms_queues_contact_specific_financial_summary_using_integer_cents(): void
+    public function test_sms_queues_financial_summary_using_the_saved_payment_amount(): void
     {
         Queue::fake();
         config([
@@ -186,6 +189,7 @@ class CollectionMessagingTest extends TestCase
             'phone' => '+523337833328',
             'monto' => '3379.37',
             'descuento' => '60%',
+            'pago_unico' => '1351.75',
             'sms_is_opted_in' => true,
             'sms_opted_in_at' => now(),
             'sms_consent_source' => 'Formulario SMS',
@@ -215,6 +219,74 @@ class CollectionMessagingTest extends TestCase
         $this->assertFalse($contact->fresh()->is_opted_in);
         $this->assertNull($contact->fresh()->last_message_sent_at);
         Queue::assertPushed(SendSmsMessage::class);
+    }
+
+    public function test_sms_maps_template_variables_and_refreshes_contact_values_before_delivery(): void
+    {
+        Queue::fake();
+        config([
+            'services.twilio.account_sid' => 'ACtest',
+            'services.twilio.auth_token' => 'test-auth',
+            'services.twilio.from' => '+15005550006',
+            'services.twilio.messaging_service_sid' => null,
+            'services.twilio.repeat_cooldown_days' => 7,
+        ]);
+        $contact = $this->makeContact([
+            'name' => 'Ana',
+            'phone' => '+523337833328',
+            'monto' => '1000.00',
+            'descuento' => '88%',
+            'pago_unico' => '120.00',
+            'sms_is_opted_in' => true,
+            'sms_opted_in_at' => now(),
+            'sms_consent_source' => 'Formulario SMS',
+        ]);
+        $user = $this->makeAdmin();
+
+        $this->actingAs($user)
+            ->post(route('collections.messages.store'), [
+                'name' => 'Aviso personalizado',
+                'channel' => 'sms',
+                'body' => 'Hola {{nombre}}, el pago acordado es ${{pago}}.',
+                'parameter_format' => 'named',
+                'parameters' => [
+                    ['name' => 'nombre', 'source' => 'contact_name'],
+                    ['name' => 'pago', 'source' => 'contact_payment'],
+                ],
+            ])
+            ->assertRedirect(route('collections.messages.index', ['company_id' => $this->company->id]));
+
+        $template = SavedMessage::query()->where('name', 'Aviso personalizado')->firstOrFail();
+        $this->post(route('collections.sms.store'), [
+            'contact_ids' => [$contact->id],
+            'saved_message_id' => $template->id,
+            'consent_confirmation' => '1',
+        ])->assertRedirect(route('collections.sms.create', ['company_id' => $this->company->id]));
+
+        $message = OutboundMessage::query()->where('channel', 'sms')->firstOrFail();
+        $this->assertStringStartsWith('Hola Ana, el pago acordado es $120.00.', $message->body);
+        $contact->update([
+            'name' => 'Bea',
+            'monto' => '2000.00',
+            'descuento' => '90%',
+            'pago_unico' => '987.65',
+        ]);
+
+        $expectedBody = "Hola Bea, el pago acordado es $987.65.\n\nSaldo pendiente: $ 2,000.00\nDescuento: 90%\nSaldo a liquidar: $ 987.65";
+        $twilio = $this->createMock(TwilioSms::class);
+        $twilio->expects($this->once())
+            ->method('send')
+            ->with($contact->phone, $expectedBody, null)
+            ->willReturn('SM456');
+
+        (new SendSmsMessage($message->id))->handle($twilio, app(SmsTemplateMessageBuilder::class));
+
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'id' => $message->id,
+            'body' => $expectedBody,
+            'status' => 'sent',
+            'provider_message_id' => 'SM456',
+        ]);
     }
 
     public function test_sms_template_cannot_be_sent_through_whatsapp(): void
@@ -344,7 +416,7 @@ class CollectionMessagingTest extends TestCase
             ->with($contact->phone, 'Mensaje SMS.', null)
             ->willReturn('SM123');
 
-        (new SendSmsMessage($message->id))->handle($twilio);
+        (new SendSmsMessage($message->id))->handle($twilio, app(SmsTemplateMessageBuilder::class));
 
         $this->assertDatabaseHas('whatsapp_messages', [
             'id' => $message->id,

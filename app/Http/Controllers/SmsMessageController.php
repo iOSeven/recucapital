@@ -7,6 +7,7 @@ use App\Models\CollectionMessageSetting;
 use App\Models\OutboundMessage;
 use App\Models\SavedMessage;
 use App\Models\WhatsAppContact;
+use App\Services\SmsTemplateMessageBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -66,7 +67,7 @@ class SmsMessageController extends Controller
         $cutoff = now()->subDays((int) config('services.twilio.repeat_cooldown_days'));
         $query = WhatsAppContact::query()
             ->where('company_id', $request->attributes->get('activeCompany')?->id)
-            ->select(['id', 'name', 'phone', 'monto', 'descuento', 'sms_is_opted_in', 'sms_opted_out_at', 'last_sms_sent_at'])
+            ->select(['id', 'name', 'phone', 'monto', 'pago_unico', 'descuento', 'sms_is_opted_in', 'sms_opted_out_at', 'last_sms_sent_at'])
             ->withExists(['messages as has_pending_message' => fn ($messages) => $messages
                 ->where('channel', 'sms')
                 ->whereIn('status', ['queued', 'sending'])]);
@@ -100,6 +101,7 @@ class SmsMessageController extends Controller
                 'name' => $contact->name,
                 'phone' => $contact->phone,
                 'monto' => $contact->monto,
+                'pago_unico' => $contact->pago_unico,
                 'descuento' => $contact->descuento,
                 'last_message_sent_at' => $contact->last_sms_sent_at?->format('d/m/Y H:i'),
                 'status' => 'Elegible SMS',
@@ -108,7 +110,7 @@ class SmsMessageController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, SmsTemplateMessageBuilder $messageBuilder)
     {
         if (! $this->isConfigured()) {
             return back()->withInput()->with('warning', 'Configura las credenciales de Twilio en .env.');
@@ -146,10 +148,11 @@ class SmsMessageController extends Controller
             ]);
         }
 
-        $queued = DB::transaction(function () use ($validated, $request, $template, $company) {
+        $queued = DB::transaction(function () use ($validated, $request, $template, $company, $messageBuilder) {
             $contacts = WhatsAppContact::query()
                 ->where('company_id', $company->id)
                 ->whereIn('id', $validated['contact_ids'])
+                ->with('company')
                 ->lockForUpdate()
                 ->get();
             $cutoff = now()->subDays((int) config('services.twilio.repeat_cooldown_days'));
@@ -166,21 +169,18 @@ class SmsMessageController extends Controller
                     throw ValidationException::withMessages(['contact_ids' => 'La selección contiene contactos SMS sin consentimiento, con envío reciente o pendiente.']);
                 }
 
-                $body = $template->body;
-                if ($template->append_financial_summary) {
-                    $balanceCents = $this->parseMoneyCents($contact->monto);
-                    $discountBasisPoints = $this->parsePercentageBasisPoints($contact->descuento);
-                    $discountCents = intdiv(($balanceCents * $discountBasisPoints) + 5000, 10000);
-                    $settlementCents = $balanceCents - $discountCents;
-                    $discountWhole = intdiv($discountBasisPoints, 100);
-                    $discountFraction = $discountBasisPoints % 100;
-                    $discountText = $discountFraction === 0
-                        ? (string) $discountWhole
-                        : rtrim($discountWhole.'.'.str_pad((string) $discountFraction, 2, '0', STR_PAD_LEFT), '0');
-                    $body .= "\n\n{$settings->balance_label} $ ".$this->formatMoneyCents($balanceCents)
-                        ."\n{$settings->discount_label} {$discountText}%"
-                        ."\n{$settings->settlement_label} $ ".$this->formatMoneyCents($settlementCents);
-                }
+                $definition = [
+                    'body' => $template->body,
+                    'parameter_format' => $template->parameter_format ?? 'none',
+                    'parameters' => $template->parameters ?? [],
+                    'append_financial_summary' => $template->append_financial_summary,
+                    'financial_labels' => [
+                        'balance' => $settings->balance_label,
+                        'discount' => $settings->discount_label,
+                        'payment' => $settings->settlement_label,
+                    ],
+                ];
+                $body = $messageBuilder->resolve($definition, $contact);
 
                 $messages->push(OutboundMessage::create([
                     'company_id' => $company->id,
@@ -189,6 +189,7 @@ class SmsMessageController extends Controller
                     'recipient' => $contact->phone,
                     'body' => $body,
                     'channel' => 'sms',
+                    'template_definition' => $definition,
                     'status' => 'queued',
                 ]));
             }
@@ -237,31 +238,6 @@ class SmsMessageController extends Controller
 
         return redirect()->route('collections.sms.create', ['company_id' => $company->id])
             ->with('success', "Se restableció el periodo de espera de {$resetCount} contactos SMS. El historial de mensajes se conservó.");
-    }
-
-    private function parseMoneyCents(?string $value): int
-    {
-        if ($value === null || ! preg_match('/^(\d{1,12})(?:\.(\d{1,2}))?$/', trim($value), $parts)) {
-            throw ValidationException::withMessages(['contact_ids' => 'Cada contacto SMS debe tener un saldo decimal válido, por ejemplo 3379.37.']);
-        }
-
-        return ((int) $parts[1] * 100) + (int) str_pad($parts[2] ?? '', 2, '0');
-    }
-
-    private function parsePercentageBasisPoints(?string $value): int
-    {
-        if ($value === null || ! preg_match('/^(100(?:\.0{1,2})?|(?:\d{1,2})(?:\.\d{1,2})?)%$/', trim($value), $parts)) {
-            throw ValidationException::withMessages(['contact_ids' => 'Cada contacto SMS debe tener un descuento porcentual válido, por ejemplo 15%.']);
-        }
-
-        [$whole, $fraction] = array_pad(explode('.', $parts[1]), 2, '');
-
-        return ((int) $whole * 100) + (int) str_pad($fraction, 2, '0');
-    }
-
-    private function formatMoneyCents(int $cents): string
-    {
-        return number_format(intdiv($cents, 100), 0, '.', ',').'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 
     private function isConfigured(): bool

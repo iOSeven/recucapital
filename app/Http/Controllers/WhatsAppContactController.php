@@ -6,6 +6,7 @@ use App\Exports\WhatsAppContactsTemplateExport;
 use App\Imports\WhatsAppContactsImport;
 use App\Models\Company;
 use App\Models\WhatsAppContact;
+use App\Services\ContactAmountFormatter;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -63,7 +64,7 @@ class WhatsAppContactController extends Controller
             'search' => ['nullable', 'array'],
             'search.value' => ['nullable', 'string', 'max:100'],
             'order' => ['nullable', 'array', 'max:1'],
-            'order.0.column' => ['nullable', 'integer', 'min:0', 'max:8'],
+            'order.0.column' => ['nullable', 'integer', 'min:0', 'max:9'],
             'order.0.dir' => ['nullable', Rule::in(['asc', 'desc'])],
         ]);
 
@@ -84,6 +85,7 @@ class WhatsAppContactController extends Controller
                 $contacts->where('name', 'like', "%{$term}%")
                     ->orWhere('phone', 'like', "%{$term}%")
                     ->orWhere('monto', 'like', "%{$term}%")
+                    ->orWhere('pago_unico', 'like', "%{$term}%")
                     ->orWhere('descuento', 'like', "%{$term}%")
                     ->orWhereHas('company', fn ($companies) => $companies->where('name', 'like', "%{$term}%"));
             });
@@ -95,13 +97,14 @@ class WhatsAppContactController extends Controller
             1 => 'phone',
             2 => 'company_id',
             3 => 'monto',
-            4 => 'descuento',
-            5 => 'is_opted_in',
-            6 => 'sms_is_opted_in',
-            7 => 'last_message_sent_at',
-            8 => 'updated_at',
+            4 => 'pago_unico',
+            5 => 'descuento',
+            6 => 'is_opted_in',
+            7 => 'sms_is_opted_in',
+            8 => 'last_message_sent_at',
+            9 => 'updated_at',
         ];
-        $orderColumn = $validated['order'][0]['column'] ?? 8;
+        $orderColumn = $validated['order'][0]['column'] ?? 9;
         $query->orderBy(
             $orderColumns[$orderColumn] ?? 'updated_at',
             $validated['order'][0]['dir'] ?? 'desc'
@@ -122,6 +125,7 @@ class WhatsAppContactController extends Controller
                 'phone' => $contact->phone,
                 'company' => $contact->company?->name ?? 'Sin empresa',
                 'monto' => $contact->monto ?: '—',
+                'pago_unico' => $contact->pago_unico ?: '—',
                 'descuento' => $contact->descuento ?: '—',
                 'whatsapp_consent' => $contact->is_opted_in && ! $contact->opted_out_at
                     ? 'Aceptado'
@@ -139,6 +143,7 @@ class WhatsAppContactController extends Controller
                         'name' => $contact->name,
                         'phone' => $contact->phone,
                         'monto' => $contact->monto,
+                        'pago_unico' => $contact->pago_unico,
                         'descuento' => $contact->descuento,
                         'is_opted_in' => $contact->is_opted_in && ! $contact->opted_out_at,
                         'consent_source' => $contact->consent_source,
@@ -183,10 +188,11 @@ class WhatsAppContactController extends Controller
             ? array_keys($firstRow->all())
             : array_keys($firstRow);
         $missingHeaders = array_diff($requiredHeaders, $headers);
+        $hasPaymentHeader = in_array('pago_unico', $headers, true);
 
         if ($missingHeaders !== []) {
             throw ValidationException::withMessages([
-                'file' => 'El archivo debe tener encabezados: nombre, telefono, monto, descuento.',
+                'file' => 'El archivo debe incluir los encabezados nombre, telefono, monto y descuento. pago_unico es una columna opcional.',
             ]);
         }
 
@@ -214,6 +220,9 @@ class WhatsAppContactController extends Controller
                 'monto' => is_scalar($row['monto'] ?? null) && trim((string) $row['monto']) !== ''
                     ? trim((string) $row['monto'])
                     : null,
+                'pago_unico' => is_scalar($row['pago_unico'] ?? null) && trim((string) $row['pago_unico']) !== ''
+                    ? trim((string) $row['pago_unico'])
+                    : null,
                 'descuento' => is_scalar($row['descuento'] ?? null) && trim((string) $row['descuento']) !== ''
                     ? trim((string) $row['descuento'])
                     : null,
@@ -222,10 +231,12 @@ class WhatsAppContactController extends Controller
                 'nombre' => ['required', 'string', 'max:120'],
                 'telefono' => ['required', 'string', 'regex:/^\+[1-9]\d{7,14}$/'],
                 'monto' => ['nullable', 'string', 'max:255'],
+                'pago_unico' => ['nullable', 'string', 'max:255', 'regex:'.ContactAmountFormatter::INPUT_PATTERN],
                 'descuento' => ['nullable', 'string', 'regex:/^(?:100(?:\.0{1,2})?|(?:\d{1,2})(?:\.\d{1,2})?)%$/'],
             ], [
                 'nombre.required' => 'El nombre es obligatorio.',
                 'telefono.regex' => 'El teléfono debe incluir el código de país, por ejemplo +5215512345678.',
+                'pago_unico.regex' => 'El pago único debe ser un importe decimal sin moneda, por ejemplo 120.00.',
                 'descuento.regex' => 'El descuento debe ser un porcentaje de 0% a 100%, por ejemplo 60%.',
             ]);
 
@@ -247,6 +258,7 @@ class WhatsAppContactController extends Controller
                 'name' => $attributes['nombre'],
                 'phone' => $phone,
                 'monto' => $attributes['monto'],
+                'pago_unico' => $attributes['pago_unico'],
                 'descuento' => $attributes['descuento'],
             ];
         }
@@ -281,7 +293,12 @@ class WhatsAppContactController extends Controller
         ], $records);
 
         try {
-            DB::transaction(function () use ($records, $now) {
+            $updateColumns = ['name', 'monto', 'descuento', 'updated_at'];
+            if ($hasPaymentHeader) {
+                $updateColumns[] = 'pago_unico';
+            }
+
+            DB::transaction(function () use ($records, $now, $updateColumns) {
                 foreach (array_chunk($records, 500) as $chunk) {
                     $rows = array_map(fn (array $record) => [
                         ...$record,
@@ -292,7 +309,7 @@ class WhatsAppContactController extends Controller
                     WhatsAppContact::upsert(
                         $rows,
                         ['company_id', 'phone'],
-                        ['name', 'monto', 'descuento', 'updated_at']
+                        $updateColumns
                     );
                 }
             });
@@ -343,6 +360,7 @@ class WhatsAppContactController extends Controller
             'name' => $validated['name'] ?? null,
             'phone' => $validated['phone'],
             'monto' => $validated['monto'] ?? null,
+            'pago_unico' => $validated['pago_unico'] ?? null,
             'descuento' => $validated['descuento'] ?? null,
             'is_opted_in' => $isOptedIn,
             'opted_in_at' => $isOptedIn ? now() : null,
@@ -390,6 +408,7 @@ class WhatsAppContactController extends Controller
             'name' => $validated['name'] ?? null,
             'phone' => $validated['phone'],
             'monto' => $validated['monto'] ?? null,
+            'pago_unico' => $validated['pago_unico'] ?? null,
             'descuento' => $validated['descuento'] ?? null,
             'is_opted_in' => $isOptedIn,
             'opted_in_at' => $isOptedIn ? ($wasOptedIn ? $contact->opted_in_at : now()) : $contact->opted_in_at,
@@ -421,6 +440,7 @@ class WhatsAppContactController extends Controller
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'name' => ['nullable', 'string', 'max:120'],
             'monto' => ['nullable', 'string', 'max:255'],
+            'pago_unico' => ['nullable', 'string', 'max:255', 'regex:'.ContactAmountFormatter::INPUT_PATTERN],
             'descuento' => ['nullable', 'string', 'regex:/^(?:100(?:\.0{1,2})?|(?:\d{1,2})(?:\.\d{1,2})?)%$/'],
             'phone' => [
                 'required',
@@ -446,6 +466,7 @@ class WhatsAppContactController extends Controller
             ],
         ], [
             'phone.regex' => 'Usa el formato internacional E.164, por ejemplo +5215512345678.',
+            'pago_unico.regex' => 'El pago único debe ser un importe decimal sin moneda, por ejemplo 120.00.',
             'descuento.regex' => 'El descuento debe ser un porcentaje de 0% a 100%, por ejemplo 60%.',
             'consent_source.required' => 'Indica cómo se registró el consentimiento.',
             'sms_consent_source.required' => 'Indica cómo se registró el consentimiento para SMS.',

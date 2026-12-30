@@ -14,13 +14,13 @@ class WhatsAppContactsTemplateExport extends StringValueBinder implements FromAr
     public function array(): array
     {
         return [
-            ['María Ejemplo', '+5215512345678', '1500.00', '60%'],
+            ['María Ejemplo', '+5215512345678', '1500.00', '120.00', '60%'],
         ];
     }
 
     public function headings(): array
     {
-        return ['nombre', 'telefono', 'monto', 'descuento'];
+        return ['nombre', 'telefono', 'monto', 'pago_unico', 'descuento'];
     }
 
     public function columnFormats(): array
@@ -30,6 +30,7 @@ class WhatsAppContactsTemplateExport extends StringValueBinder implements FromAr
             'B' => NumberFormat::FORMAT_TEXT,
             'C' => NumberFormat::FORMAT_TEXT,
             'D' => NumberFormat::FORMAT_TEXT,
+            'E' => NumberFormat::FORMAT_TEXT,
         ];
     }
 }

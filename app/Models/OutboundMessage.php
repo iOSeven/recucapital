@@ -19,8 +19,11 @@ class OutboundMessage extends Model
         'template_name',
         'template_language',
         'template_components',
+        'template_definition',
         'status',
         'provider_message_id',
+        'delivered_at',
+        'read_at',
         'error',
     ];
 
@@ -28,6 +31,9 @@ class OutboundMessage extends Model
     {
         return [
             'template_components' => 'array',
+            'template_definition' => 'array',
+            'delivered_at' => 'datetime',
+            'read_at' => 'datetime',
         ];
     }
 

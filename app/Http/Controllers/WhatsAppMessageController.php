@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\WhatsAppContact;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppTemplate;
+use App\Services\WhatsAppTemplatePayloadBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -164,7 +165,7 @@ class WhatsAppMessageController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, WhatsAppTemplatePayloadBuilder $payloadBuilder)
     {
         if (! $this->isConfigured()) {
             return back()->withInput()->with(
@@ -194,7 +195,7 @@ class WhatsAppMessageController extends Controller
             ]);
         }
 
-        $messages = DB::transaction(function () use ($validated, $request, $company) {
+        $messages = DB::transaction(function () use ($validated, $request, $company, $payloadBuilder) {
             $template = WhatsAppTemplate::query()
                 ->whereKey($validated['template_id'])
                 ->where('category', 'UTILITY')
@@ -217,6 +218,7 @@ class WhatsAppMessageController extends Controller
             $contacts = WhatsAppContact::query()
                 ->where('company_id', $company->id)
                 ->whereIn('id', $validated['contact_ids'])
+                ->with('company')
                 ->lockForUpdate()
                 ->get();
             $cutoff = now()->subDays($this->repeatCooldownDays());
@@ -238,19 +240,26 @@ class WhatsAppMessageController extends Controller
                 ]);
             }
 
-            return $contacts->map(function (WhatsAppContact $contact) use ($template, $request, $company) {
-                [$components, $body] = $this->resolveTemplateData($template, $contact);
+            $definition = [
+                'body_preview' => $template->body_preview,
+                'parameter_format' => $template->parameter_format,
+                'parameters' => $template->parameters ?? [],
+            ];
+
+            return $contacts->map(function (WhatsAppContact $contact) use ($template, $request, $company, $definition, $payloadBuilder) {
+                $resolved = $payloadBuilder->resolve($definition, $contact);
 
                 return WhatsAppMessage::create([
                     'company_id' => $company->id,
                     'whatsapp_contact_id' => $contact->id,
                     'user_id' => $request->user()->id,
                     'recipient' => $contact->phone,
-                    'body' => $body,
+                    'body' => $resolved['body'],
                     'channel' => 'whatsapp',
                     'template_name' => $template->name,
                     'template_language' => $template->language,
-                    'template_components' => $components,
+                    'template_components' => $resolved['components'],
+                    'template_definition' => $definition,
                     'status' => 'queued',
                 ]);
             });
@@ -306,72 +315,6 @@ class WhatsAppMessageController extends Controller
         return filled($config['access_token'])
             && filled($config['phone_number_id'])
             && filled($config['graph_api_version']);
-    }
-
-    private function resolveTemplateData(WhatsAppTemplate $template, WhatsAppContact $contact): array
-    {
-        $parameters = $template->parameters ?? [];
-        if ($parameters === []) {
-            return [[], $template->body_preview];
-        }
-
-        $values = [];
-        $apiParameters = [];
-        foreach ($parameters as $parameter) {
-            $value = match ($parameter['source']) {
-                'contact_name' => $contact->name,
-                'contact_phone' => $contact->phone,
-                'fixed' => $parameter['value'],
-            };
-
-            if (blank($value)) {
-                throw ValidationException::withMessages([
-                    'contact_ids' => "El contacto {$contact->phone} no tiene un valor para la variable de la plantilla.",
-                ]);
-            }
-
-            $value = (string) $value;
-            $apiParameter = [
-                'type' => 'text',
-                'text' => $value,
-            ];
-
-            if ($template->parameter_format === 'named') {
-                $name = $parameter['name'];
-                $values[$name] = $value;
-                $apiParameter['parameter_name'] = $name;
-            } else {
-                $values[] = $value;
-            }
-
-            $apiParameters[] = $apiParameter;
-        }
-
-        $body = $template->parameter_format === 'named'
-            ? preg_replace_callback(
-                '/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/',
-                fn (array $match) => $values[$match[1]],
-                $template->body_preview
-            )
-            : $this->renderPositionalBody($template->body_preview, $values);
-
-        return [[[
-            'type' => 'body',
-            'parameters' => $apiParameters,
-        ]], $body];
-    }
-
-    private function renderPositionalBody(string $body, array $values): string
-    {
-        $position = 0;
-
-        return preg_replace_callback(
-            '/\{\{\s*\d+\s*\}\}/',
-            function () use (&$position, $values) {
-                return $values[$position++] ?? '';
-            },
-            $body
-        );
     }
 
     private function repeatCooldownDays(): int

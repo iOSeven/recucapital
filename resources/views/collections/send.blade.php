@@ -66,7 +66,7 @@
             </div>
             <div class="table-responsive">
                 <table id="sms-contact-table" class="lb-table table table-hover align-middle">
-                    <thead><tr><th>Seleccionar</th><th>Nombre</th><th>Teléfono</th><th>Saldo</th><th>Descuento</th><th>Último SMS</th><th>Estado</th></tr></thead>
+                    <thead><tr><th>Seleccionar</th><th>Nombre</th><th>Teléfono</th><th>Saldo</th><th>Pago único</th><th>Descuento</th><th>Último SMS</th><th>Estado</th></tr></thead>
                     <tbody></tbody>
                 </table>
             </div>
@@ -115,6 +115,7 @@ document.addEventListener('DOMContentLoaded', () => {
             {data: 'name', render: (value, type) => safeText.display(value || '—', type)},
             {data: 'phone', render: safeText},
             {data: 'monto', render: (value, type) => safeText.display(value || '—', type)},
+            {data: 'pago_unico', render: (value, type) => safeText.display(value || '—', type)},
             {data: 'descuento', render: (value, type) => safeText.display(value || '—', type)},
             {data: 'last_message_sent_at', render: (value, type) => safeText.display(value || 'Nunca', type)},
             {data: 'status', render: safeText},

@@ -7,6 +7,7 @@
         ['data' => 'phone'],
         ['data' => 'company'],
         ['data' => 'monto'],
+        ['data' => 'pago_unico'],
         ['data' => 'descuento'],
         ['data' => 'whatsapp_consent'],
         ['data' => 'sms_consent'],
@@ -109,8 +110,14 @@
                     <div>
                         <label for="contact-amount" class="form-label">Monto (opcional)</label>
                         <input id="contact-amount" name="monto" type="text" value="{{ old('monto', $editingContact?->monto) }}" class="form-control">
-                        <small class="form-text">Para el resumen SMS: decimal con punto, sin moneda ni separadores.</small>
+                        <small class="form-text">Saldo actual del contacto.</small>
                         @error('monto') <div class="whatsapp-error">{{ $message }}</div> @enderror
+                    </div>
+                    <div>
+                        <label for="contact-payment" class="form-label">Pago único (opcional)</label>
+                        <input id="contact-payment" name="pago_unico" type="text" value="{{ old('pago_unico', $editingContact?->pago_unico) }}" class="form-control" placeholder="120.00">
+                        <small class="form-text">Importe decimal exacto, por ejemplo 120.00. Se usa en WhatsApp y SMS; no se calcula.</small>
+                        @error('pago_unico') <div class="whatsapp-error">{{ $message }}</div> @enderror
                     </div>
                     <div>
                         <label for="contact-discount" class="form-label">Descuento (opcional)</label>
@@ -155,7 +162,7 @@
             <div class="crm-section-heading">
                 <div>
                     <h2>Importar contactos</h2>
-                    <p>Sube hasta 5,000 filas desde Excel o CSV. Los nuevos contactos se marcarán como aceptados para WhatsApp y SMS con origen "Sucursal"; úsalo solo cuando exista autorización para ambos canales. Las bajas existentes se conservan.</p>
+                    <p>Sube hasta 5,000 filas desde Excel o CSV. La plantilla incluye el campo opcional pago_unico; los nuevos contactos se marcarán como aceptados para WhatsApp y SMS con origen "Sucursal". Las bajas existentes se conservan.</p>
                 </div>
                 <a href="{{ route('whatsapp.contacts.template') }}" class="lb-btn lb-btn-outline"><i class="bi bi-download"></i> Descargar plantilla</a>
             </div>
@@ -171,9 +178,9 @@
                     </select>
                 </div>
                 <div>
-                    <label for="contacts-file" class="form-label">Archivo: nombre, telefono, monto, descuento</label>
+                    <label for="contacts-file" class="form-label">Archivo: nombre, telefono, monto, pago_unico, descuento</label>
                     <input id="contacts-file" type="file" name="file" class="form-control" accept=".xlsx,.xls,.csv" required>
-                    <small class="form-text">El teléfono debe incluir el código internacional. Si ya existe, se actualizan nombre, monto y descuento, sin alterar su consentimiento ni historial.</small>
+                    <small class="form-text">El teléfono debe incluir el código internacional. Si ya existe, se actualizan nombre e importes sin alterar su consentimiento ni historial.</small>
                 </div>
                 <button type="submit" class="lb-btn lb-btn-primary"><i class="bi bi-upload"></i> Importar archivo</button>
             </form>
@@ -215,6 +222,7 @@
                         <th>Teléfono</th>
                         <th>Empresa</th>
                         <th>Monto</th>
+                        <th>Pago único</th>
                         <th>Descuento</th>
                         <th>WhatsApp</th>
                         <th>SMS</th>

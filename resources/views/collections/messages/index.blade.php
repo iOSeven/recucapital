@@ -39,14 +39,14 @@
 
     <aside class="crm-help-card">
         <i class="bi bi-info-circle"></i>
-        <p>Selecciona una fila para cargar ese mensaje en el formulario. Los SMS agregan automáticamente el resumen financiero; las plantillas de WhatsApp se administran aparte y se aprueban en Meta.</p>
+        <p>Selecciona una fila para editarla. Configura variables para insertar datos de cada contacto; el pago único se toma del campo pago_unico y el resumen SMS también usa ese valor guardado.</p>
     </aside>
 
     <section class="dashboard-card crm-editor-card" id="saved-message-form-section">
         <div class="crm-section-heading">
             <div>
                 <h2 data-crm-form-title>{{ $editingMessage ? 'Editar mensaje SMS' : 'Nuevo mensaje SMS' }}</h2>
-                <p>Guarda un texto reutilizable. Después podrás seleccionarlo al preparar un envío.</p>
+                <p>Guarda el texto y asigna sus variables a campos del contacto. Los datos se vuelven a leer al enviar.</p>
             </div>
             <button type="button" class="lb-btn lb-btn-outline" data-crm-reset-target="#saved-message-form"><i class="bi bi-plus-lg"></i> Nuevo mensaje</button>
         </div>
@@ -80,8 +80,30 @@
             <div>
                 <label class="form-label" for="saved-message-body">Texto del mensaje</label>
                 <textarea class="form-control" id="saved-message-body" name="body" rows="5" maxlength="4096" required>{{ old('body', $editingMessage?->body) }}</textarea>
-                <small class="form-text">El resumen de saldo, descuento y liquidación se añade al final durante el envío.</small>
+                <small class="form-text">Usa variables nombradas (&#123;&#123;nombre&#125;&#125;) o posicionales (&#123;&#123;1&#125;&#125;) y asígnales un campo del contacto.</small>
             </div>
+            <div class="whatsapp-form-grid">
+                <div>
+                    <label class="form-label" for="sms-template-format">Formato de variables</label>
+                    <select class="form-select" id="sms-template-format" name="parameter_format" data-sms-parameter-format required>
+                        <option value="none" @selected(old('parameter_format', $editingMessage?->parameter_format ?? 'none') === 'none')>Sin variables</option>
+                        <option value="named" @selected(old('parameter_format', $editingMessage?->parameter_format) === 'named')>Nombradas, por ejemplo &#123;&#123;nombre&#125;&#125;</option>
+                        <option value="positional" @selected(old('parameter_format', $editingMessage?->parameter_format) === 'positional')>Posicionales, por ejemplo &#123;&#123;1&#125;&#125;</option>
+                    </select>
+                </div>
+            </div>
+            <div class="whatsapp-template-parameters" data-sms-parameters-section>
+                <div class="whatsapp-selection-toolbar">
+                    <strong>Asignación de variables</strong>
+                    <button type="button" class="lb-btn lb-btn-outline" data-sms-add-parameter>Agregar variable</button>
+                </div>
+                <div class="whatsapp-template-parameter-list" data-sms-parameter-list>
+                    @foreach(old('parameters', $editingMessage?->parameters ?? []) as $index => $parameter)
+                        @include('whatsapp.templates.parameter-row', ['index' => $index, 'parameter' => $parameter, 'format' => old('parameter_format', $editingMessage?->parameter_format ?? 'none')])
+                    @endforeach
+                </div>
+            </div>
+            <small class="form-text">El resumen automático al final usa monto, descuento y pago_unico guardados en cada contacto.</small>
             <div class="crm-form-actions">
                 <button class="lb-btn lb-btn-primary" type="submit" data-crm-submit>{{ $editingMessage ? 'Guardar cambios' : 'Guardar mensaje' }}</button>
                 <button class="lb-btn lb-btn-outline" type="button" data-crm-reset>Limpiar formulario</button>
@@ -116,6 +138,8 @@
                                     'record_id' => $message->id,
                                     'name' => $message->name,
                                     'body' => $message->body,
+                                    'parameter_format' => $message->parameter_format ?? 'none',
+                                    'parameters' => $message->parameters ?? [],
                                 ],
                                 'updateUrl' => route('collections.messages.update', [
                                     'savedMessage' => $message,
@@ -180,4 +204,97 @@
         </form>
     </section>
 </div>
+
+<template id="sms-template-parameter-row">
+    @include('whatsapp.templates.parameter-row', ['index' => '__INDEX__', 'parameter' => [], 'format' => 'named'])
+</template>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('saved-message-form');
+    const format = form.querySelector('[data-sms-parameter-format]');
+    const section = form.querySelector('[data-sms-parameters-section]');
+    const list = form.querySelector('[data-sms-parameter-list]');
+    const addButton = form.querySelector('[data-sms-add-parameter]');
+    const rowTemplate = document.getElementById('sms-template-parameter-row');
+    const initialParameters = @json(old('parameters', $editingMessage?->parameters ?? []));
+    const nextIndex = () => {
+        const indexes = [...list.querySelectorAll('[data-indexed-name]')]
+            .map((input) => Number(input.name.match(/^parameters\[(\d+)\]/)?.[1] ?? -1));
+        return Math.max(-1, ...indexes) + 1;
+    };
+
+    const syncRows = () => {
+        const showNames = format.value === 'named';
+        list.querySelectorAll('[data-param-name-wrap]').forEach((element) => {
+            element.hidden = !showNames;
+            element.querySelector('input').disabled = !showNames;
+        });
+        section.hidden = format.value === 'none' && list.children.length === 0;
+        addButton.disabled = format.value === 'none';
+        list.querySelectorAll('[data-parameter-row]').forEach((row, index, rows) => {
+            const variableName = row.querySelector('[data-param-name]').value.trim();
+            row.querySelector('[data-param-reference]').textContent =
+                showNames
+                    ? '{' + '{' + (variableName || 'variable') + '}' + '}'
+                    : '{' + '{' + (index + 1) + '}' + '}';
+            row.querySelector('[data-remove-parameter]').disabled =
+                format.value === 'positional' && index !== rows.length - 1;
+        });
+        list.querySelectorAll('[data-param-source]').forEach((select) => {
+            const value = select.closest('[data-parameter-row]').querySelector('[data-param-value-wrap]');
+            value.hidden = select.value !== 'fixed';
+            value.querySelector('input').required = select.value === 'fixed';
+        });
+    };
+
+    const renderParameters = (parameters) => {
+        list.replaceChildren();
+        parameters.forEach((parameter, index) => {
+            const row = rowTemplate.content.cloneNode(true);
+            row.querySelectorAll('[data-indexed-name]').forEach((input) => {
+                input.name = input.dataset.indexedName.replace('__INDEX__', String(index));
+            });
+            row.querySelector('[data-param-name]').value = parameter.name ?? '';
+            row.querySelector('[data-param-source]').value = parameter.source ?? 'contact_name';
+            row.querySelector('[data-param-value]').value = parameter.value ?? '';
+            list.append(row);
+        });
+        syncRows();
+    };
+
+    format.addEventListener('change', syncRows);
+    list.addEventListener('change', (event) => {
+        if (event.target.matches('[data-param-source]')) syncRows();
+    });
+    list.addEventListener('input', (event) => {
+        if (event.target.matches('[data-param-name]')) syncRows();
+    });
+    list.addEventListener('click', (event) => {
+        if (event.target.closest('[data-remove-parameter]')) {
+            event.target.closest('[data-parameter-row]').remove();
+            syncRows();
+        }
+    });
+    addButton.addEventListener('click', () => {
+        const row = rowTemplate.content.cloneNode(true);
+        const index = nextIndex();
+        row.querySelectorAll('[data-indexed-name]').forEach((input) => {
+            input.name = input.dataset.indexedName.replace('__INDEX__', String(index));
+        });
+        list.append(row);
+        syncRows();
+    });
+    form.addEventListener('crm:record-selected', (event) => {
+        format.value = event.detail.values.parameter_format ?? 'none';
+        renderParameters(event.detail.values.parameters ?? []);
+    });
+    form.addEventListener('crm:reset', () => {
+        renderParameters([]);
+    });
+    renderParameters(initialParameters);
+    syncRows();
+});
+</script>
+
 @endsection

@@ -5,10 +5,12 @@ namespace App\Jobs;
 use App\Models\WhatsAppContact;
 use App\Models\WhatsAppMessage;
 use App\Services\Integrations\WhatsAppCloudApi;
+use App\Services\WhatsAppTemplatePayloadBuilder;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class SendWhatsAppMessage implements ShouldQueue
@@ -21,9 +23,9 @@ class SendWhatsAppMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(WhatsAppCloudApi $whatsApp): void
+    public function handle(WhatsAppCloudApi $whatsApp, WhatsAppTemplatePayloadBuilder $payloadBuilder): void
     {
-        $message = WhatsAppMessage::with('contact')->find($this->messageId);
+        $message = WhatsAppMessage::with('contact.company')->find($this->messageId);
 
         if (! $message || $message->channel !== 'whatsapp' || ! in_array($message->status, ['queued', 'sending'], true)) {
             return;
@@ -38,6 +40,17 @@ class SendWhatsAppMessage implements ShouldQueue
             return;
         }
 
+        if ($message->template_definition !== null
+            && ($message->recipient !== $message->contact->phone
+                || $message->company_id !== $message->contact->company_id)) {
+            $message->update([
+                'status' => 'cancelled',
+                'error' => 'El teléfono o la empresa del contacto cambió después de preparar el envío. Vuelve a generarlo.',
+            ]);
+
+            return;
+        }
+
         if (blank($message->template_name) || blank($message->template_language)) {
             $message->update([
                 'status' => 'failed',
@@ -45,6 +58,24 @@ class SendWhatsAppMessage implements ShouldQueue
             ]);
 
             return;
+        }
+
+        if ($message->template_definition !== null) {
+            try {
+                $resolved = $payloadBuilder->resolve($message->template_definition, $message->contact);
+            } catch (ValidationException $exception) {
+                $message->update([
+                    'status' => 'failed',
+                    'error' => Str::limit(collect($exception->errors())->flatten()->implode(' '), 1000),
+                ]);
+
+                return;
+            }
+
+            $message->update([
+                'body' => $resolved['body'],
+                'template_components' => $resolved['components'],
+            ]);
         }
 
         $message->update(['status' => 'sending']);
