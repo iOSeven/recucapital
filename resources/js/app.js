@@ -42,7 +42,9 @@ $(document).ready(function () {
     $('table[data-crm-table]').each(function () {
         if ($.fn.dataTable.isDataTable(this)) return;
 
+        const tableElement = this;
         const serverSide = this.dataset.serverSide === 'true';
+        const extraFilters = JSON.parse(this.dataset.extraFilters || '[]');
         const options = {
             processing: serverSide,
             serverSide,
@@ -62,6 +64,10 @@ $(document).ready(function () {
                 data: (data) => {
                     const filter = document.querySelector(this.dataset.filter);
                     if (filter) data.company_id = filter.value;
+                    extraFilters.forEach(({ selector, name }) => {
+                        const extraFilter = document.querySelector(selector);
+                        if (extraFilter) data[name] = extraFilter.value;
+                    });
                 },
             };
             options.columns = JSON.parse(this.dataset.columns).map((column) => {
@@ -72,6 +78,16 @@ $(document).ready(function () {
                         searchable: false,
                         render: (value, type) => type === 'display'
                             ? '<button class="lb-btn lb-btn-outline" type="button" data-crm-select><i class="bi bi-pencil-square"></i> Editar</button><button class="lb-btn lb-btn-danger" type="button" data-crm-no-select data-delete-contact><i class="bi bi-trash"></i></button>'
+                            : value,
+                    };
+                }
+                if (column.type === 'select') {
+                    return {
+                        data: column.data,
+                        orderable: false,
+                        searchable: false,
+                        render: (value, type) => type === 'display'
+                            ? `<input type="checkbox" class="crm-row-checkbox" data-crm-row-select data-crm-no-select value="${safeText.display(value ?? '', type)}" aria-label="Seleccionar registro">`
                             : value,
                     };
                 }
@@ -87,6 +103,11 @@ $(document).ready(function () {
         }
 
         $(this).DataTable(options);
+        extraFilters.forEach(({ selector }) => {
+            document.querySelector(selector)?.addEventListener('change', () => {
+                $(tableElement).DataTable().ajax.reload();
+            });
+        });
     });
 
 });

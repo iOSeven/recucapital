@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\CollectionMessageSetting;
 use App\Models\Company;
+use App\Models\Location;
+use App\Models\LocationImport;
 use App\Models\OutboundMessage;
 use App\Models\Person;
 use App\Models\PersonnelSync;
+use App\Models\Route as SmartRoute;
 use App\Models\SavedMessage;
 use App\Models\WhatsAppContact;
 use App\Models\WhatsAppTemplate;
@@ -114,6 +117,9 @@ class CompanyController extends Controller
     {
         return Person::query()->where('company_id', $company->id)->exists()
             || PersonnelSync::query()->where('company_id', $company->id)->exists()
+            || Location::query()->where('company_id', $company->id)->exists()
+            || LocationImport::query()->where('company_id', $company->id)->exists()
+            || SmartRoute::query()->where('company_id', $company->id)->exists()
             || WhatsAppContact::query()->where('company_id', $company->id)->exists()
             || OutboundMessage::query()->where('company_id', $company->id)->exists()
             || WhatsAppTemplate::query()->where('company_id', $company->id)->exists()

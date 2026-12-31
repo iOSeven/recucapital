@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -34,6 +35,21 @@ class User extends Authenticatable
     public function companies(): BelongsToMany
     {
         return $this->belongsToMany(Company::class)->withTimestamps();
+    }
+
+    public function createdLocations(): HasMany
+    {
+        return $this->hasMany(Location::class);
+    }
+
+    public function locationImports(): HasMany
+    {
+        return $this->hasMany(LocationImport::class);
+    }
+
+    public function createdRoutes(): HasMany
+    {
+        return $this->hasMany(Route::class);
     }
 
     public function modules(): BelongsToMany

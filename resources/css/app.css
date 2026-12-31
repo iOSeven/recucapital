@@ -14,6 +14,7 @@
 @import './pages/dashboard.css';
 @import './pages/whatsapp.css';
 @import './pages/crm.css';
+@import './pages/smart-route.css';
 
 @import './components/navbar.css';
 @import './components/sidebar.css';

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Company extends Model
 {
@@ -27,6 +28,21 @@ class Company extends Model
     public function users(): BelongsToMany
     {
         return $this->belongsToMany(User::class)->withTimestamps();
+    }
+
+    public function locations(): HasMany
+    {
+        return $this->hasMany(Location::class);
+    }
+
+    public function locationImports(): HasMany
+    {
+        return $this->hasMany(LocationImport::class);
+    }
+
+    public function routes(): HasMany
+    {
+        return $this->hasMany(Route::class);
     }
 
     public function modules(): BelongsToMany

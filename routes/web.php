@@ -8,6 +8,8 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PersonnelController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SavedMessageController;
+use App\Http\Controllers\SmartRoute\LocationController;
+use App\Http\Controllers\SmartRoute\LocationImportController;
 use App\Http\Controllers\SmsMessageController;
 use App\Http\Controllers\TwilioWebhookController;
 use App\Http\Controllers\WhatsAppContactController;
@@ -84,6 +86,30 @@ Route::middleware('auth')->group(function () {
             Route::get('/sms/contactos', [SmsMessageController::class, 'tableContacts'])->name('sms.contacts');
             Route::post('/sms/reset-cooldown', [SmsMessageController::class, 'resetCooldown'])->name('sms.reset-cooldown');
             Route::post('/sms', [SmsMessageController::class, 'store'])->middleware('throttle:10,1')->name('sms.store');
+        });
+
+        Route::prefix('smart-route')->name('smart-route.')->middleware('module:smart-route')->group(function () {
+            Route::get('/locations', [LocationController::class, 'index'])->name('locations.index');
+            Route::get('/locations/table', [LocationController::class, 'table'])->name('locations.table');
+
+            Route::middleware('module.manage:smart-route')->group(function () {
+                Route::post('/locations', [LocationController::class, 'store'])->name('locations.store');
+                Route::put('/locations/{location}', [LocationController::class, 'update'])->name('locations.update');
+                Route::delete('/locations/{location}', [LocationController::class, 'destroy'])->name('locations.destroy');
+                Route::post('/locations/bulk-priority', [LocationController::class, 'bulkPriority'])
+                    ->name('locations.bulk-priority');
+                Route::get('/locations/import', [LocationImportController::class, 'index'])->name('locations.import');
+                Route::get('/locations/template', [LocationImportController::class, 'template'])->name('locations.template');
+                Route::post('/locations/import/preview', [LocationImportController::class, 'preview'])
+                    ->middleware('throttle:10,1')
+                    ->name('locations.import.preview');
+                Route::post('/locations/import/confirm', [LocationImportController::class, 'confirm'])
+                    ->middleware('throttle:10,1')
+                    ->name('locations.import.confirm');
+                Route::delete('/locations/import/{importId}', [LocationImportController::class, 'cancel'])
+                    ->whereNumber('importId')
+                    ->name('locations.import.cancel');
+            });
         });
     });
 });

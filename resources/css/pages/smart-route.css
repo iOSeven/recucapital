@@ -1,0 +1,169 @@
+.smart-route-page {
+    max-width: 1600px;
+    margin: 0 auto;
+}
+
+.smart-route-dropzone {
+    display: grid;
+    min-height: 190px;
+    padding: 26px;
+    place-items: center;
+    gap: 8px;
+    border: 2px dashed #cbd5e1;
+    border-radius: 14px;
+    background: #f8fafc;
+    color: #475569;
+    cursor: pointer;
+    text-align: center;
+    transition: border-color .16s ease, background-color .16s ease;
+}
+
+.smart-route-dropzone:hover,
+.smart-route-dropzone.is-dragging {
+    border-color: #7c0a2a;
+    background: rgba(124, 10, 42, .045);
+}
+
+.smart-route-dropzone i {
+    color: #7c0a2a;
+    font-size: 34px;
+}
+
+.smart-route-dropzone strong {
+    color: #1f2937;
+}
+
+.smart-route-dropzone span {
+    color: #64748b;
+    font-size: 12px;
+}
+
+.smart-route-dropzone input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    opacity: 0;
+}
+
+.smart-route-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    gap: 12px;
+    margin: 16px 0 22px;
+}
+
+.smart-route-summary-grid article {
+    display: grid;
+    min-height: 82px;
+    align-content: center;
+    gap: 4px;
+    padding: 14px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #f8fafc;
+}
+
+.smart-route-summary-grid span {
+    color: #64748b;
+    font-size: 12px;
+}
+
+.smart-route-summary-grid strong {
+    color: #1f2937;
+    font-size: 21px;
+}
+
+.smart-route-import-errors {
+    margin: 16px 0;
+    padding: 14px;
+    border: 1px solid rgba(220, 38, 38, .2);
+    border-radius: 12px;
+    background: rgba(220, 38, 38, .04);
+}
+
+.smart-route-import-errors h3 {
+    margin: 0 0 10px;
+    color: #991b1b;
+    font-size: 15px;
+}
+
+.smart-route-import-errors p,
+.smart-route-import-errors small {
+    margin: 0 0 6px;
+    color: #7f1d1d;
+    font-size: 12px;
+}
+
+.smart-route-selection-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 12px 0;
+    flex-wrap: wrap;
+}
+
+.smart-route-selection-toolbar > div {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.smart-route-selection-toolbar small {
+    color: #64748b;
+    font-size: 12px;
+}
+
+.smart-route-filters {
+    display: grid;
+    width: min(100%, 660px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.smart-route-filters > div {
+    display: grid;
+    gap: 5px;
+}
+
+.smart-route-page .crm-form-wide {
+    grid-column: 1 / -1;
+}
+
+.smart-route-page .crm-row-checkbox {
+    width: 17px;
+    height: 17px;
+    accent-color: #7c0a2a;
+}
+
+.smart-route-preview-table {
+    min-width: 1000px;
+}
+
+.smart-route-preview-table input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: #7c0a2a;
+}
+
+.smart-route-row-invalid {
+    background: rgba(220, 38, 38, .025);
+}
+
+@media (max-width: 700px) {
+    .smart-route-dropzone {
+        min-height: 160px;
+        padding: 18px;
+    }
+
+    .smart-route-selection-toolbar {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .smart-route-filters {
+        grid-template-columns: 1fr;
+    }
+}
